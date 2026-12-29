@@ -55,3 +55,21 @@ BNC_TEST_VECTOR="$PWD/dist/bnc1.vector" go test -count=1 -run '^TestProtocol$/^v
 ## Fuzzing
 
 Run `sh validation/fuzz.sh` to fuzz each parser for eight seconds. Set `FUZZTIME` for longer runs. The structured targets exercise authenticated fragments, decoded plaintext, fixed-width public keys, private encodings and large bundle checks that arbitrary byte mutation rarely reaches.
+
+## Whole-handshake interoperability and reliability
+
+The separate Python fixture requires both library variables above, OpenSSL 3 and PyCryptodome. Set `BNC_REFERENCE_PYTHON` to an interpreter with PyCryptodome installed. The fixture runs only over anonymous pipes. It creates an independent disposable identity, implements the handshake from the wire specification and confirms the application keys by exchanging records. It exercises both Go roles with no PSK and with a 65-byte test PSK. The Go and Python processes exchange only public fingerprints out of band. This fixture is for conformance testing only.
+
+```sh
+export BNC_REFERENCE_PYTHON=/absolute/path/to/venv/bin/python
+go test -count=1 -v -timeout=10m ./validation
+go test -count=1 -v -timeout=10m -run '^TestProtocol$' ./internal/handshake
+go test -count=1 -shuffle=on -tags=purego -gcflags=all=-d=checkptr=2 -timeout=15m ./...
+GOMAXPROCS=2 GOMEMLIMIT=128MiB go test -count=1 -shuffle=on -coverpkg=./... -coverprofile=coverage.out -timeout=15m ./...
+CGO_ENABLED=1 go test -count=1 -race -timeout=20m ./...
+python3 validation/soak.py ./bnc
+```
+
+Check the output for skipped reference tests before relying on the results. The independent peer was run with Python 3.14.4 and PyCryptodome 4.8.1. The other Python scripts use the standard library. The soak test writes disposable input and output to temporary files. Allow about 300 MiB of free space. It compares both output digests and both exit statuses in 16 loopback transfers.
+
+The virtual-clock cases advance time only when all test goroutines are blocked. They check network deadline configuration and expiry, independent of machine speed. They cannot predict CPU time, real queueing or the behavior of an overloaded host. The interruption tests use local Go streams without external targets. See [ASSURANCE.md](ASSURANCE.md) for results and interpretation.
