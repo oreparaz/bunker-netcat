@@ -24,11 +24,15 @@ Generate a separate identity on each endpoint. Key generation can take tens of s
 
 Exchange the printed fingerprints over an authenticated channel. Verify the entire fingerprint. Never share the identity file. Set `PEER_FP` on each endpoint to the other endpoint's fingerprint.
 
-On the receiving host, bind to the intended address and save the output to a temporary file. Replace the loopback address in both examples to use separate hosts.
+On the receiving host, use a private directory and a fresh temporary file. The receiving process can write a verified prefix before an interruption. Publish the file only on success. Choose an unused destination name. Replace the loopback address in both examples to use separate hosts.
 
 ```sh
-./bnc -l 127.0.0.1:9040 --key local.key --peer "$PEER_FP" </dev/null >received.part &&
-  mv received.part received.bin
+(
+  umask 077
+  part=$(mktemp ./received.XXXXXXXX) || exit 1
+  ./bnc -l 127.0.0.1:9040 --key local.key --peer "$PEER_FP" </dev/null >"$part" &&
+    mv "$part" received.bin
+)
 ```
 
 On the sending host, run
@@ -39,7 +43,7 @@ On the sending host, run
 
 For a shared extra secret, run `./bnc keygen --psk -o shared.psk` once, transfer the file confidentially, and add `--psk shared.psk` to **both** invocations. Use at least 32 random bytes. Passphrases are unsupported. All production randomness comes from Go's secure random sources.
 
-A bare listening port binds all interfaces. Bracket IPv6 addresses in the listening address. The listener retries failed handshakes serially and stops accepting after the first success. Each stdin read is forwarded immediately. Stdin EOF ends only the sending direction. Both peers must end their streams for a clean exit. Diagnostics go to stderr. A nonzero exit can leave a partial output file.
+A bare listening port binds all interfaces. Bracket IPv6 addresses in the listening address. The listener retries failed handshakes serially and stops accepting after the first success. Each stdin read is forwarded immediately. Stdin EOF ends only the sending direction. Both peers must end their streams for a clean exit. Diagnostics go to stderr. A nonzero exit can leave a partial temporary file. A successful sender exit does not confirm durable storage at the receiver. The handshake has deadlines, and an established session can remain idle indefinitely.
 
 | Exit | Meaning |
 |---|---|
@@ -52,4 +56,4 @@ A bare listening port binds all interfaces. Bracket IPv6 addresses in the listen
 
 ## Validation
 
-See [the assurance review](validation/ASSURANCE.md) for findings and limitations, and [validation/README.md](validation/README.md) for the test commands, reference libraries and deterministic vector. [THIRD_PARTY.md](THIRD_PARTY.md) records sources, local edits and licenses.
+See [the extended review](validation/EXTENDED.md) and [the initial assurance review](validation/ASSURANCE.md) for findings and limitations, and [validation/README.md](validation/README.md) for the test commands, reference libraries and deterministic vector. [THIRD_PARTY.md](THIRD_PARTY.md) records sources, local edits and licenses.
