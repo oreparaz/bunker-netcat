@@ -1,0 +1,140 @@
+package keyfile
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/cryptotest"
+
+	"bunker-netcat/internal/suite"
+)
+
+func TestIdentity(t *testing.T) {
+	if testing.Short() {
+		t.Skip("full key generation")
+	}
+	cryptotest.SetGlobalRandom(t, 42)
+	id, e := Generate()
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer id.Clear()
+	p := filepath.Join(t.TempDir(), "id")
+	if e = id.Save(p); e != nil {
+		t.Fatal(e)
+	}
+	if e = id.Save(p); e == nil {
+		t.Fatal("overwrote key")
+	}
+	got, e := Load(p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer got.Clear()
+	if !bytes.Equal(id.Private, got.Private) || !bytes.Equal(id.Large, got.Large) || Hash(id.Small) != Hash(got.Small) {
+		t.Fatal("round trip")
+	}
+	raw, e := os.ReadFile(p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, i := range []int{0, 10, len(raw) - 1, len(raw) - LargeSize - 1, len(raw) - LargeSize - SmallSize} {
+		raw[i] ^= 128
+		if _, e := parse(raw); e == nil {
+			t.Fatalf("accepted corruption at %d", i)
+		}
+		raw[i] ^= 128
+	}
+}
+
+func TestFingerprint(t *testing.T) {
+	fp := Hash([]byte("sample"))
+	text := fp.String()
+	if len(strings.ReplaceAll(text, "-", "")) != 103 {
+		t.Fatal(text)
+	}
+	got, e := ParseFingerprint(" -\t" + strings.ToUpper(text) + "\n")
+	if e != nil || got != fp {
+		t.Fatal(e)
+	}
+	for _, s := range []string{"", text + "a", text[1:], text + "=", text[:len(text)-1] + "b", "0" + text[1:]} {
+		if _, e := ParseFingerprint(s); e == nil {
+			t.Fatal("accepted", s)
+		}
+	}
+	if SmallSize != 1752 || LargeSize != 1380368 {
+		t.Fatal(SmallSize, LargeSize)
+	}
+}
+
+func TestPSK(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "psk")
+	if e := NewPSK(p); e != nil {
+		t.Fatal(e)
+	}
+	b, e := LoadPSK(p)
+	if e != nil || len(b) != 64 {
+		t.Fatal(e)
+	}
+	if e := os.Chmod(p, 0644); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := LoadPSK(p); e == nil {
+		t.Fatal("public PSK")
+	}
+	if e := os.Chmod(p, 0600); e != nil {
+		t.Fatal(e)
+	}
+	for _, n := range []int{0, 31, 32, 33, 64, 4096} {
+		if e := os.WriteFile(p, make([]byte, n), 0600); e != nil {
+			t.Fatal(e)
+		}
+		if _, e := LoadPSK(p); (e == nil) != (n >= 32) {
+			t.Fatal(n, e)
+		}
+	}
+	if _, e := Load(p); e == nil {
+		t.Fatal("short key")
+	}
+}
+
+func FuzzFingerprint(f *testing.F) {
+	f.Add(Hash(nil).String())
+	f.Add("")
+	f.Fuzz(func(t *testing.T, s string) {
+		fp, e := ParseFingerprint(s)
+		if e == nil {
+			v, e := ParseFingerprint(fp.String())
+			if e != nil || fp != v {
+				t.Fatal(e)
+			}
+		}
+	})
+}
+
+func FuzzKeyfile(f *testing.F) {
+	f.Add([]byte("bnc/1"))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		if id, e := parse(b); e == nil && !CheckLarge(id.Small, id.Large) {
+			t.Fatal("invalid bundle")
+		}
+	})
+}
+
+func FuzzBundle(f *testing.F) {
+	f.Add([]byte{5}, uint32(0), byte(1))
+	f.Fuzz(func(t *testing.T, small []byte, offset uint32, delta byte) {
+		// Rebuild the commitment so that fuzzing reaches private/public validation.
+		data := make([]byte, FileSize)
+		copy(data, suite.Magic)
+		start := FileSize - LargeSize - SmallSize
+		copy(data[start:start+SmallSize-128], small)
+		copy(data[start+SmallSize-128:], commitment(data[FileSize-LargeSize:]))
+		data[int(offset)%len(data)] ^= delta
+		if id, e := parse(data); e == nil && !CheckLarge(id.Small, id.Large) {
+			t.Fatal("commitment")
+		}
+	})
+}
