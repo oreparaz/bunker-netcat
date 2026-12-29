@@ -95,6 +95,15 @@ func TestOfficialKATs(t *testing.T) {
 			got := generateKAT(t, p)
 			sum := sha256.Sum256(got)
 			if hex.EncodeToString(sum[:]) == katSHA256[p.Name] {
+				// The liboqs 0.17.0 file excludes the title and final blank line.
+				_, cases, ok := bytes.Cut(got, []byte("\n\n"))
+				if !ok {
+					t.Fatal("missing KAT title")
+				}
+				all := sha256.Sum256(bytes.TrimSuffix(cases, []byte("\n")))
+				if hex.EncodeToString(all[:]) != "68f8cc3c39c631a0b8652c6071d49aebb6cb7ec1b49ee94b24270a4b8c3e0033" {
+					t.Fatalf("liboqs 100-case digest: %x", all)
+				}
 				return
 			}
 			if dir := os.Getenv("FRODO_KAT_DIR"); dir != "" {

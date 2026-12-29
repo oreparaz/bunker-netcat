@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"testing"
 
 	"bunker-netcat/internal/nistdrbg"
@@ -18,7 +19,7 @@ func TestReferenceKAT(t *testing.T) {
 	for i := range seed {
 		seed[i] = byte(i)
 	}
-	h := sha256.New()
+	h, oqs := sha256.New(), sha256.New()
 	outer := nistdrbg.New(&seed)
 	fmt.Fprint(h, "# kem/mceliece8192128\n\n")
 	for i := range 10 {
@@ -36,15 +37,20 @@ func TestReferenceKAT(t *testing.T) {
 		if err != nil || !bytes.Equal(ss[:], got) {
 			t.Fatalf("decapsulation %d: %v", i, err)
 		}
+		// liboqs omits the upstream title and the final blank line.
+		if i > 0 {
+			fmt.Fprintln(oqs)
+		}
+		fmt.Fprintf(io.MultiWriter(h, oqs), "count = %d\nseed = %X\npk = %X\nsk = %X\nct = %X\nss = %X\n", i, seed, pk[:], sk[:], ct, ss)
+		fmt.Fprintln(h)
 		if i == 0 {
-			// Independent liboqs 0.17.0 single-case digest (no title or final blank line).
-			first := sha256.New()
-			fmt.Fprintf(first, "count = 0\nseed = %X\npk = %X\nsk = %X\nct = %X\nss = %X\n", seed, pk[:], sk[:], ct, ss)
-			if got := fmt.Sprintf("%x", first.Sum(nil)); got != "cbe9b802465df7a7b3a59a08d3bd3ea603b6277532c15f89418b8d0d6508ee24" {
+			if got := fmt.Sprintf("%x", oqs.Sum(nil)); got != "cbe9b802465df7a7b3a59a08d3bd3ea603b6277532c15f89418b8d0d6508ee24" {
 				t.Fatal(got)
 			}
 		}
-		fmt.Fprintf(h, "count = %d\nseed = %X\npk = %X\nsk = %X\nct = %X\nss = %X\n\n", i, seed, pk[:], sk[:], ct, ss)
+	}
+	if got := fmt.Sprintf("%x", oqs.Sum(nil)); got != "8c6a912012c40331c1ba27509a08e725be5b25e860dcdaef75bfaa4069d8ac9f" {
+		t.Fatalf("liboqs ten-case digest: %s", got)
 	}
 	if got := fmt.Sprintf("%x", h.Sum(nil)); got != "beb28fc0d1555a0028afeb6ebc72b8337f424a826be3d49b47759b8bda50db90" {
 		t.Fatal(got)

@@ -12,10 +12,18 @@ The application uses Go 1.27.5. See `go.mod`, `go.sum` and `vendor/modules.txt` 
 
 The implementation review focused on data sizes, serialization, entropy calls, rejection behavior, fixed-width inputs, package dependencies and consistency with independent reference results. No independent audit or constant-time certification has been performed. In particular the McEliece implementation uses data-dependent operations. See [known gaps](SPEC.md#known-gaps).
 
+The following Go module content hashes identify the sources of the in-tree copies before local edits. They were recomputed from cached module archives and compared with cached Go checksum database entries. The production build uses the in-tree files.
+
+| Upstream module | Go module checksum |
+|---|---|
+| `gitlab.com/eoncore/crypto@v0.1.0` | `h1:0DdaMgDxtARO887WFd4sXekjJN6zvY73ppRzZyi7OQQ=` |
+| `github.com/alvarolm/mceliece@v0.1.1` | `h1:j1uSx5oAfq6HXh7y6Oa2qsxSmcRo5NyiF1nMHvNN8rc=` |
+| `github.com/aead/serpent@v0.0.0-20160714141033-fba169763ea6` | `h1:5L8Mj9Co9sJVgW3TpYk2gxGJnDjsYuboNTcRmbtGKGs=` |
+
 ## Test material
 
 * NIST ACVP-Server [ML-KEM encapsulation, FIPS 203](https://github.com/usnistgov/ACVP-Server/blob/master/gen-val/json-files/ML-KEM-encapDecap-FIPS203/internalProjection.json), case 51. The JSON excerpt omits the unused private key.
 * [Project Wycheproof](https://github.com/C2SP/wycheproof/tree/main/testvectors_v1), Apache-2.0, RSA OAEP 2048 SHA-512 MGF1-SHA-512 case 2 with its published test key, and HKDF-SHA512 case 1. The test key is public test material and cannot serve as a bnc identity.
 * [RustCrypto NESSIE data](https://github.com/RustCrypto/block-ciphers/tree/f38301b5ea94fc689177ff4817890ecf6f9da4e8/serpent/tests/data), MIT. Converted all 128-, 192- and 256-bit binary vector triples to hexadecimal text. The license is in `internal/serpent/testdata`.
-* [Microsoft FrodoKEM KAT](https://github.com/microsoft/PQCrypto-LWEKE/blob/master/FrodoKEM/KAT/PQCkemKAT_43088_shake.rsp), SHA-256 `05cdb3dad681f448da3b86eaa8404e6555593199b4311b6738fcfabf79f288dd`. Recomputed from all 100 cases. McEliece tests use the ten-case upstream reference digest plus the [liboqs 0.17.0 single-case digest](https://github.com/open-quantum-safe/liboqs/blob/0.17.0/tests/KATs/kem/kats.json).
+* [Microsoft FrodoKEM KAT](https://github.com/microsoft/PQCrypto-LWEKE/blob/master/FrodoKEM/KAT/PQCkemKAT_43088_shake.rsp), SHA-256 `05cdb3dad681f448da3b86eaa8404e6555593199b4311b6738fcfabf79f288dd`. Recomputed from all 100 cases. McEliece tests use the ten-case upstream reference digest. Both sets are also checked against the complete [liboqs 0.17.0 digests](https://github.com/open-quantum-safe/liboqs/blob/0.17.0/tests/KATs/kem/kats.json) for these parameters. McEliece additionally checks the first liboqs case separately.
 * Other samples are from RFC 7748, RFC 4231, FIPS 180-4 and 202, NIST SP 800-38A and NIST's SP 800-185 KMAC examples. The validation helpers call independent libraries installed outside the project. Those libraries are absent from the binary.
