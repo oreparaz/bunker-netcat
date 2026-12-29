@@ -52,4 +52,4 @@ A bare listening port binds all interfaces. Bracket IPv6 addresses in the listen
 
 ## Validation
 
-See [validation/README.md](validation/README.md) for the test commands, reference libraries and deterministic vector. [THIRD_PARTY.md](THIRD_PARTY.md) records sources, local edits and licenses.
+See [the assurance review](validation/ASSURANCE.md) for findings and limitations, and [validation/README.md](validation/README.md) for the test commands, reference libraries and deterministic vector. [THIRD_PARTY.md](THIRD_PARTY.md) records sources, local edits and licenses.
