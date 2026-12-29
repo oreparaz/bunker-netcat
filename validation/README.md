@@ -73,3 +73,29 @@ python3 validation/soak.py ./bnc
 Check the output for skipped reference tests before relying on the results. The independent peer was run with Python 3.14.4 and PyCryptodome 4.8.1. The other Python scripts use the standard library. The soak test writes disposable input and output to temporary files. Allow about 300 MiB of free space. It compares both output digests and both exit statuses in 16 loopback transfers.
 
 The virtual-clock cases advance time only when all test goroutines are blocked. They check network deadline configuration and expiry, independent of machine speed. They cannot predict CPU time, real queueing or the behavior of an overloaded host. The interruption tests use local Go streams without external targets. See [ASSURANCE.md](ASSURANCE.md) for results and interpretation.
+
+## Identity format and real timers
+
+With the reference environment set as above, run the following from a directory containing the built executable. The timer test needs both IPv4 and IPv6 loopback and takes at least 215 seconds. All files are disposable.
+
+```sh
+"$BNC_REFERENCE_PYTHON" validation/identity.py ./bnc
+python3 validation/idle.py ./bnc
+```
+
+The identity test checks all five private slots and the public commitment using independent libraries, verifies the printed fingerprint, builds a second identity outside Go and runs three loopback transfers with binary PSKs of 32, 65 and 4096 bytes. The timer test measures the initial greeting deadline on both address families. It then transfers data, leaves both authenticated connections idle for 185 seconds and verifies further data and clean shutdown.
+
+The regular Go suite also checks the permission bits on private files, both orders of interactive EOF, local read errors returned alongside data, blocked output and the three deadline operations on each endpoint. The real-time test is separate so that ordinary unit tests can use virtual clocks.
+
+## Timed validation
+
+Run this from a Git checkout. Set all three reference environment variables first. The runner uses a new results directory and builds from the selected commit. Uncommitted changes are excluded. An archive of that commit, its executable, JSON event index and raw logs remain in the results directory. Allow space for those files and the temporary files used by the soak tests.
+
+```sh
+python3 validation/endurance.py dist/extended --revision HEAD --seconds 7200
+python3 validation/verify_endurance.py dist/extended
+```
+
+To exercise the exact source snapshot used on 2026-12-29, replace `HEAD` with `2e4df7965032d4c5847bde8c88b7a14d1265a8f7`. The runner and verifier can come from a later checkout. Reproducing the same tests does not imply identical random inputs, durations, or numbers of complete cycles.
+
+The runner counts monotonic time in sequential subprocesses, including compilation within each command. It disables Go test-result reuse, retains the compiler cache, shuffles test order and finishes the last command before exiting. A failing command makes the run unsuccessful. The verifier requires a completed run, checks each log digest, compares the profile order and flags, reconciles timestamps and checks the named Go results, reference roles, CLI completion and every reported soak transfer. The inventory checks target this suite. A change to the test suite or profile schedule may require a corresponding verifier update. Local hashes can detect mismatched files. They cannot certify the host or establish authorship.
