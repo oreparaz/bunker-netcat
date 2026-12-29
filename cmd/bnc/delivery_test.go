@@ -175,3 +175,119 @@ func TestListenerLifecycle(t *testing.T) {
 		time.Sleep(2 * time.Second)
 	})
 }
+
+// A terminal can stay open while waiting for a reply. Exercise both orders
+// of EOF, with one final response after the first half-close.
+func TestInteractivePump(t *testing.T) {
+	for _, localFirst := range []bool{true, false} {
+		t.Run(fmt.Sprintf("local-EOF-first-%t", localFirst), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				local, peer := net.Pipe()
+				defer local.Close()
+				defer peer.Close()
+				in, keyboard := io.Pipe()
+				defer keyboard.Close()
+				screen, out := io.Pipe()
+				defer screen.Close()
+				done := make(chan result, 1)
+				go func() {
+					code, err := pump(local, pair(), in, out)
+					done <- result{code, err}
+				}()
+				reader, writer := pair().Send, pair().Receive
+				input := func(text string) {
+					t.Helper()
+					want := record.Data
+					if text == "" {
+						keyboard.Close()
+						want = record.End
+					} else if _, err := io.WriteString(keyboard, text); err != nil {
+						t.Fatal(err)
+					}
+					kind, got, err := reader.Read(peer)
+					if err != nil || kind != want || string(got) != text {
+						t.Fatal(kind, string(got), err)
+					}
+				}
+				reply := func(text string) {
+					t.Helper()
+					kind := record.Data
+					if text == "" {
+						kind = record.End
+					}
+					if err := writer.Write(peer, kind, []byte(text)); err != nil {
+						t.Fatal(err)
+					}
+					got := make([]byte, len(text))
+					if _, err := io.ReadFull(screen, got); err != nil || string(got) != text {
+						t.Fatal(string(got), err)
+					}
+				}
+				input("request")
+				reply("response")
+				first, last := input, reply
+				if !localFirst {
+					first, last = reply, input
+				}
+				first("")
+				synctest.Wait()
+				select {
+				case r := <-done:
+					t.Fatalf("returned at first EOF: %+v", r)
+				default:
+				}
+				last("final\x00bytes")
+				last("")
+				if r := <-done; r.err != nil || r.code != 0 {
+					t.Fatal(r)
+				}
+			})
+		})
+	}
+}
+
+type partialInput struct{}
+
+func (partialInput) Read(p []byte) (int, error) {
+	return copy(p, "last bytes"), io.ErrUnexpectedEOF
+}
+
+func TestInputErrorAfterData(t *testing.T) {
+	var wire, out bytes.Buffer
+	r := send(&wire, pair().Send, partialInput{})
+	if r.code != 1 || !errors.Is(r.err, io.ErrUnexpectedEOF) {
+		t.Fatal(r)
+	}
+	// An input failure must never manufacture a successful authenticated EOF.
+	r = receive(&wire, pair().Send, &out)
+	if r.code != 4 || !errors.Is(r.err, record.ErrTruncated) || out.String() != "last bytes" {
+		t.Fatal(r, out.String())
+	}
+}
+
+func TestFatalWhileStdoutBlocked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		local, peer := net.Pipe()
+		defer local.Close()
+		defer peer.Close()
+		in, keyboard := io.Pipe()
+		defer keyboard.Close()
+		screen, out := io.Pipe()
+		defer screen.Close()
+		done := make(chan result, 1)
+		go func() {
+			code, err := pump(local, pair(), in, out)
+			done <- result{code, err}
+		}()
+		if err := pair().Receive.Write(peer, record.Data, []byte("output")); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait() // stdout has no reader
+		keyboard.CloseWithError(io.ErrClosedPipe)
+		if r := <-done; r.code != 1 || !errors.Is(r.err, io.ErrClosedPipe) {
+			t.Fatal(r)
+		}
+		// Release the remaining writer as process exit would in the CLI.
+		screen.Close()
+	})
+}

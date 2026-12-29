@@ -18,10 +18,11 @@ import (
 // These cases model I/O contracts with two genuine handshakes on net.Pipe.
 // No network addresses, protocol hooks, or short production timers are needed.
 type transferCase struct {
-	writes atomic.Int32
-	cut    int
-	short  bool
-	delay  map[int]time.Duration
+	writes       atomic.Int32
+	cut          int
+	short        bool
+	delay        map[int]time.Duration
+	failDeadline [2]int // per role, one-based SetDeadline call
 }
 type observedConn struct {
 	net.Conn
@@ -29,7 +30,10 @@ type observedConn struct {
 	start     time.Time
 	deadlines []time.Duration
 	readLimit int
+	role      byte
 }
+
+var errSetDeadline = errors.New("test deadline failure")
 
 func (c *observedConn) SetDeadline(at time.Time) error {
 	var d time.Duration
@@ -37,6 +41,9 @@ func (c *observedConn) SetDeadline(at time.Time) error {
 		d = at.Sub(c.start)
 	}
 	c.deadlines = append(c.deadlines, d)
+	if c.test.failDeadline[c.role] == len(c.deadlines) {
+		return errSetDeadline
+	}
 	return c.Conn.SetDeadline(at)
 }
 
@@ -67,8 +74,8 @@ func (test *transferCase) run(t *testing.T, a, b Config, readLimit int) (result,
 	left, right := net.Pipe()
 	defer left.Close()
 	defer right.Close()
-	c := &observedConn{Conn: left, test: test, start: time.Now(), readLimit: readLimit}
-	s := &observedConn{Conn: right, test: test, start: time.Now(), readLimit: readLimit}
+	c := &observedConn{Conn: left, role: client, test: test, start: time.Now(), readLimit: readLimit}
+	s := &observedConn{Conn: right, role: server, test: test, start: time.Now(), readLimit: readLimit}
 	done := make(chan result, 1)
 	go func() {
 		session, e := Run(s, b)
@@ -134,6 +141,32 @@ func transportCases(t *testing.T, a, b Config) {
 				}
 			})
 		})
+	}
+	for role := range 2 {
+		for call := 1; call <= 3; call++ {
+			t.Run(fmt.Sprintf("deadline-error-%d-%d", role, call), func(t *testing.T) {
+				tc := &transferCase{}
+				tc.failDeadline[role] = call
+				c, s := tc.run(t, a, b, 0)
+				results := [2]result{c, s}
+				local, peer := results[role], results[1-role]
+				if local.s != nil || !errors.Is(local.e, errSetDeadline) {
+					t.Fatalf("local session returned or wrong error: %v", local.e)
+				}
+				if call < 3 {
+					expectAbort(t, c, s)
+					return
+				}
+				// Clearing deadlines is local and follows the last confirmation.
+				// The other endpoint may already have completed.
+				if tc.writes.Load() != 59 {
+					t.Fatalf("deadline cleared after %d writes", tc.writes.Load())
+				}
+				if peer.s != nil {
+					peer.s.Clear()
+				}
+			})
+		}
 	}
 	// M1..M17 plus 21 additional fragments for each large part.
 	for n := 1; n <= 59; n++ {

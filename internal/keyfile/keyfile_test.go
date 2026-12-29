@@ -138,3 +138,36 @@ func FuzzBundle(f *testing.F) {
 		}
 	})
 }
+
+// Check the private-file contract independently of expensive identity generation.
+func TestPrivateFileContract(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "test.psk")
+	content := append(bytes.Repeat([]byte{0, 0xff, '\n'}, 10), 0, '\n')
+	if err := create(path, content); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(path)
+	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm() != 0600 {
+		t.Fatal(st, err)
+	}
+	if err := NewPSK(path); !os.IsExist(err) {
+		t.Fatal("exclusive create", err)
+	}
+	for _, perm := range []os.FileMode{0400, 0600, 0700, 0640, 0620, 0610, 0604, 0602, 0601} {
+		if err := os.Chmod(path, perm); err != nil {
+			t.Fatal(err)
+		}
+		got, err := LoadPSK(path)
+		if perm&0077 != 0 {
+			if err == nil || got != nil {
+				t.Fatalf("accepted mode %04o", perm)
+			}
+		} else if err != nil || !bytes.Equal(got, content) {
+			t.Fatalf("mode %04o did not preserve raw bytes: %v", perm, err)
+		}
+	}
+	if got, err := LoadPSK(dir); err == nil || got != nil {
+		t.Fatal("accepted directory")
+	}
+}

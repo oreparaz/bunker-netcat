@@ -30,14 +30,15 @@ def identity(name):
 
 
 @contextlib.contextmanager
-def listener(port, args, source, dest):
-    p = subprocess.Popen([BNC, "-l", "127.0.0.1:" + port, *args],
+def listener(port, args, source, dest, *, ipv6=False):
+    host, address = ("::1", "[::1]") if ipv6 else ("127.0.0.1", "127.0.0.1")
+    p = subprocess.Popen([BNC, "-l", address + ":" + port, *args],
                          stdin=source, stdout=dest, stderr=subprocess.PIPE)
     try:
         # Feed a single incomplete greeting, then require a successful retry.
         for _ in range(200):
             try:
-                with socket.create_connection(("127.0.0.1", int(port)), 2) as conn:
+                with socket.create_connection((host, int(port)), 2) as conn:
                     conn.sendall(b"bnc")
                     conn.shutdown(socket.SHUT_WR)
                     assert not conn.recv(1)
@@ -99,6 +100,8 @@ def main():
 
 
 if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("enable Python assertions")
     with tempfile.TemporaryDirectory() as work:
         os.chdir(work)
         main()
