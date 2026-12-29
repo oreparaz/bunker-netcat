@@ -99,3 +99,14 @@ python3 validation/verify_endurance.py dist/extended
 To exercise the exact source snapshot used on 2026-12-29, replace `HEAD` with `2e4df7965032d4c5847bde8c88b7a14d1265a8f7`. The runner and verifier can come from a later checkout. Reproducing the same tests does not imply identical random inputs, durations, or numbers of complete cycles.
 
 The runner counts monotonic time in sequential subprocesses, including compilation within each command. It disables Go test-result reuse, retains the compiler cache, shuffles test order and finishes the last command before exiting. A failing command makes the run unsuccessful. The verifier requires a completed run, checks each log digest, compares the profile order and flags, reconciles timestamps and checks the named Go results, reference roles, CLI completion and every reported soak transfer. The inventory checks target this suite. A change to the test suite or profile schedule may require a corresponding verifier update. Local hashes can detect mismatched files. They cannot certify the host or establish authorship.
+
+## Every valid application record size
+
+For a separate, longer interoperability run, set `BNC_REFERENCE_PYTHON` and `BNC_LIBGCRYPT` as above and run
+
+```sh
+CGO_ENABLED=0 go test -mod=vendor -count=1 -v -timeout=50m -tags=extended \
+  -run '^TestEveryRecordSize$' ./validation
+```
+
+This opt-in test uses local pipes. Each implementation sends a stream containing one data record of each length from 1 to 65404 and an authenticated end. The two implementations verify 4277748620 total payload bytes in order, holding only the current frames in memory. The initial chain keys are public test values. The test checks the record layer independently of identity generation or the handshake.
