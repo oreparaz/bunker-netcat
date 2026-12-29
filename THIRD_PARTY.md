@@ -6,7 +6,7 @@ The application uses Go 1.27.5. See `go.mod`, `go.sum` and `vendor/modules.txt` 
 
 | Local path | Source and revision | License and changes |
 |---|---|---|
-| `internal/frodo` and `internal/nistdrbg` | [eoncore/crypto](https://gitlab.com/eoncore/crypto/-/tree/8ebd34a8fd9a78cbf14193694a8b478a0baa47c3) v0.1.0, kem/frodo and internal/nistdrbg | Apache-2.0. Redirected the KAT test import and selected salted FrodoKEM-1344-SHAKE. The deterministic generator is a test dependency only. |
+| `internal/frodo` and `internal/nistdrbg` | [eoncore/crypto](https://gitlab.com/eoncore/crypto/-/tree/8ebd34a8fd9a78cbf14193694a8b478a0baa47c3) v0.1.0, kem/frodo and internal/nistdrbg | Apache-2.0. Redirected the KAT test import and selected salted FrodoKEM-1344-SHAKE. Widened the pack test multiplier to work with 32-bit Go. The deterministic generator is a test dependency only. |
 | `internal/mceliece` | [alvarolm/mceliece](https://github.com/alvarolm/mceliece/tree/6c60a7cc1e519d05319111004f9c3e597f8a9121) v0.1.1, mceliece8192128 and required internal helpers | MIT. Derived from [katzenpost/circl](https://github.com/katzenpost/circl), BSD-3-Clause. Both licenses retained. Removed unused sets, generic wrappers and PEM helpers. Adapted package paths, replaced SHAKE with Go's SHAKE256, propagated entropy failures and used a separate control-bit scratch slice. Added fixed-width wrappers and adapted the KAT harness. |
 | `internal/serpent` | [aead/serpent](https://github.com/aead/serpent/tree/fba169763ea663f7496376e5cdf709e4c7504704) | MIT. Removed the canonical import comment. Added NESSIE tests. |
 

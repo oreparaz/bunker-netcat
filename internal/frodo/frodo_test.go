@@ -1,3 +1,4 @@
+// Modified for bnc to keep test data generation portable to 32-bit targets.
 package frodo
 
 import (
@@ -133,7 +134,7 @@ func TestPackUnpackRoundTrip(t *testing.T) {
 	for _, lsb := range []int{15, 16} {
 		in := make([]uint16, 64)
 		for i := range in {
-			in[i] = uint16(i*2654435761) & uint16(1<<lsb-1)
+			in[i] = uint16(uint64(i)*2654435761) & uint16(1<<lsb-1)
 		}
 		out := make([]byte, len(in)*lsb/8)
 		pack(out, in, lsb)

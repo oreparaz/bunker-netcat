@@ -89,6 +89,8 @@ func identities(t *testing.T) (Config, Config) {
 
 func TestProtocol(t *testing.T) {
 	a, b := identities(t)
+	t.Run("transport", func(t *testing.T) { transportCases(t, a, b) })
+	t.Run("identity", func(t *testing.T) { identityCases(t, a, b) })
 	t.Run("vector", func(t *testing.T) {
 		cryptotest.SetGlobalRandom(t, 1234)
 		c, s, w := runPair(a, b, 0)
