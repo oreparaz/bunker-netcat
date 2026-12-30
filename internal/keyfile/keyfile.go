@@ -10,6 +10,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"path/filepath"
 	"strings"
 	"unicode"
 
@@ -121,10 +122,13 @@ func NewPSK(path string) error {
 }
 
 func create(path string, fields ...[]byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	// A partial PSK could already be long enough to load. Publish only a
+	// closed, synced file. Link creates the final name without replacing it.
+	f, err := os.CreateTemp(filepath.Dir(path), ".bnc-*")
 	if err != nil {
 		return err
 	}
+	defer os.Remove(f.Name())
 	for _, field := range fields {
 		if _, err = f.Write(field); err != nil {
 			break
@@ -137,9 +141,9 @@ func create(path string, fields ...[]byte) error {
 		err = e
 	}
 	if err != nil {
-		os.Remove(path)
+		return err
 	}
-	return err
+	return os.Link(f.Name(), path)
 }
 
 func read(path string, size int) ([]byte, error) {

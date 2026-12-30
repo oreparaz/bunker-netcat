@@ -206,3 +206,23 @@ func TestSizedPrivateRead(t *testing.T) {
 		}
 	}
 }
+
+func TestConcurrentCreate(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "shared.psk")
+	results := make(chan error, 2)
+	for _, b := range []byte{1, 2} {
+		go func() { results <- create(path, bytes.Repeat([]byte{b}, 32), bytes.Repeat([]byte{b}, 32)) }()
+	}
+	a, b := <-results, <-results
+	if !(a == nil && os.IsExist(b) || b == nil && os.IsExist(a)) {
+		t.Fatal(a, b)
+	}
+	got, err := LoadPSK(path)
+	if err != nil || len(got) != 64 || (got[0] != 1 && got[0] != 2) || !bytes.Equal(got, bytes.Repeat(got[:1], 64)) {
+		t.Fatal("incomplete or mixed file", err)
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 1 {
+		t.Fatal("unexpected leftover file", err)
+	}
+}
