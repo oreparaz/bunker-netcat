@@ -56,6 +56,11 @@ func receive(r io.Reader, rx *record.Chain, out io.Writer) result {
 		}
 		switch k {
 		case record.End:
+			// A backend may wait for EOF before producing its response.
+			// Keep the read half open and reserve the wire for the final ACKs.
+			if tcp, ok := out.(*net.TCPConn); ok {
+				return network(tcp.CloseWrite())
+			}
 			return result{}
 		case record.Data:
 			n, err := out.Write(b)

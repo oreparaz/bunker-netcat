@@ -3,6 +3,7 @@ import concurrent.futures
 import contextlib
 import os
 import pathlib
+import select
 import socket
 import subprocess
 import sys
@@ -101,6 +102,67 @@ def failed_output(a, b, receiver_is_client):
             assert receiver == 1 and sender in (4, 5), (receiver, sender, r.stderr, p.stderr.read())
 
 
+def tunnel(a, b):
+    """A rejected peer must not reach the backend. Two streams can overlap."""
+    host = "127.0.0.1"
+    with socket.socket() as backend, socket.socket() as wire, socket.socket() as local:
+        for sock in (backend, wire, local):
+            sock.bind((host, 0))
+        backend.listen()
+        backend.settimeout(60)
+        target = f"{host}:{backend.getsockname()[1]}"
+        port = str(wire.getsockname()[1])
+        address = local.getsockname()
+        wire.close()
+        server = ["--key", "b", "--peer", a, "--psk", "psk", "--forward", target]
+        client = [host, port, "--key", "a", "--peer", b, "--psk"]
+        with listener(port, server, subprocess.DEVNULL, subprocess.DEVNULL) as remote:
+            invoke(*client, "wrong", code=2)
+            assert not select.select([backend], [], [], 0.2)[0], "unauthenticated backend dial"
+            local.close()
+            cmd = [BNC, *client, "psk", "--local", f"{host}:{address[1]}"]
+            proxy = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                     stderr=subprocess.PIPE)
+            try:
+                for _ in range(200):
+                    try:
+                        first = socket.create_connection(address, 60)
+                        break
+                    except ConnectionRefusedError:
+                        if proxy.poll() is not None:
+                            raise RuntimeError(proxy.stderr.read())
+                        time.sleep(0.05)
+                else:
+                    raise TimeoutError("local proxy did not start")
+                with first, backend.accept()[0] as left:
+                    left.settimeout(60)
+                    # The first session stays open until the second has replied.
+                    with socket.create_connection(address, 60) as second, backend.accept()[0] as right:
+                        right.settimeout(60)
+                        request = os.urandom(131073)
+                        second.sendall(request)
+                        second.shutdown(socket.SHUT_WR)
+                        with right.makefile("rb") as reader:
+                            assert reader.read() == request
+                        right.sendall(b"reply")
+                        right.shutdown(socket.SHUT_WR)
+                        with second.makefile("rb") as reader:
+                            assert reader.read() == b"reply"
+                    left.sendall(b"server first")
+                    left.shutdown(socket.SHUT_WR)
+                    with first.makefile("rb") as reader:
+                        assert reader.read() == b"server first"
+                    first.sendall(b"client last")
+                    first.shutdown(socket.SHUT_WR)
+                    with left.makefile("rb") as reader:
+                        assert reader.read() == b"client last"
+                assert remote.poll() is None and proxy.poll() is None
+                assert not select.select([proxy.stdout, proxy.stderr, remote.stderr], [], [], 0.2)[0]
+            finally:
+                proxy.kill()
+                proxy.wait()
+
+
 def main():
     invoke("--help")
     invoke("keygen", "--coins", "old", "-o", "forbidden", code=1)
@@ -118,9 +180,10 @@ def main():
     transfer(a, b, [], b"\x00\xff" * 65404, b"")
     for role in (False, True):
         failed_output(a, b, role)
+    tunnel(a, b)
     os.chmod("a", 0o644)
     invoke("fingerprint", "a", code=1)
-    print("PASS: CLI, failed handshakes, PSK, binary duplex, both half-closes")
+    print("PASS: CLI, failed handshakes, PSK, binary duplex, both half-closes, concurrent TCP tunnels")
 
 
 if __name__ == "__main__":

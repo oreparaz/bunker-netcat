@@ -1,4 +1,4 @@
-// Command bnc transfers a single mutually authenticated byte stream.
+// Command bnc transfers mutually authenticated byte streams over TCP.
 package main
 
 import (
@@ -21,13 +21,16 @@ import (
 const usage = `Usage:
   bnc keygen [--psk] -o FILE
   bnc fingerprint FILE
-  bnc -l [ADDR:]PORT --key FILE --peer FINGERPRINT [--psk FILE]
-  bnc HOST PORT --key FILE --peer FINGERPRINT [--psk FILE]
+  bnc -l [ADDR:]PORT [--forward HOST:PORT] --key FILE --peer FINGERPRINT [--psk FILE]
+  bnc HOST PORT [--local LOOPBACK:PORT] --key FILE --peer FINGERPRINT [--psk FILE]
 
+--forward and --local keep listening, with a fresh session per connection.
+--local requires a loopback address, e.g. 127.0.0.1:2222.
 Experimental bnc/2. Verify peer fingerprints out of band. Protect private files.`
 
 type options struct {
 	command, path, addr, psk string
+	forward, local           string
 	peer                     keyfile.Fingerprint
 }
 
@@ -93,6 +96,10 @@ func parse(args []string) (options, error) {
 				return o, e
 			}
 			o.peer = fp
+		case !gen && flag == "--forward":
+			o.forward = value
+		case !gen && flag == "--local":
+			o.local = value
 		case !gen && flag == "--psk":
 			o.psk = value
 		default:
@@ -110,6 +117,22 @@ func parse(args []string) (options, error) {
 	}
 	if !seen["--peer"] {
 		return o, bad
+	}
+	if o.forward != "" {
+		if o.command != "listen" {
+			return o, bad
+		}
+		if err := checkEndpoint(o.forward, false); err != nil {
+			return o, err
+		}
+	}
+	if o.local != "" {
+		if o.command != "connect" {
+			return o, bad
+		}
+		if err := checkEndpoint(o.local, true); err != nil {
+			return o, err
+		}
 	}
 	var host, port string
 	if o.command == "listen" && len(positional) == 1 {
@@ -132,8 +155,7 @@ func parse(args []string) (options, error) {
 	} else {
 		return o, bad
 	}
-	n, err := strconv.ParseUint(port, 10, 16)
-	if err != nil || n == 0 {
+	if !validPort(port) {
 		return o, errors.New("port must be in 1..65535")
 	}
 	if strings.ContainsAny(host, "[]") {
@@ -141,6 +163,22 @@ func parse(args []string) (options, error) {
 	}
 	o.addr = net.JoinHostPort(host, port)
 	return o, nil
+}
+
+func validPort(port string) bool {
+	n, err := strconv.ParseUint(port, 10, 16)
+	return err == nil && n != 0
+}
+
+func checkEndpoint(addr string, loopback bool) error {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || host == "" || !validPort(port) {
+		return errors.New("expected HOST:PORT with a port in 1..65535")
+	}
+	if loopback && !net.ParseIP(host).IsLoopback() {
+		return errors.New("--local requires a loopback IP address")
+	}
+	return nil
 }
 
 func main() {
@@ -195,13 +233,19 @@ func run(args []string, in io.Reader, out io.Writer) (int, error) {
 		defer clear(cfg.PSK)
 	}
 	if o.command == "listen" {
+		cfg.Role = suite.Server
+		if o.forward != "" {
+			return tunnel(o.addr, o.forward, cfg)
+		}
 		l, err := net.Listen("tcp", o.addr)
 		if err != nil {
 			return 5, err
 		}
 		defer l.Close()
-		cfg.Role = suite.Server
 		return serve(l, cfg, in, out)
+	}
+	if o.local != "" {
+		return tunnel(o.local, o.addr, cfg)
 	}
 	conn, err := net.DialTimeout("tcp", o.addr, 30*time.Second)
 	if err != nil {

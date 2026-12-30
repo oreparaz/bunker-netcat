@@ -13,7 +13,7 @@ CGO_ENABLED=0 go build -mod=vendor -trimpath -buildvcs=false -o bnc ./cmd/bnc
 python3 validation/cli.py ./bnc
 ```
 
-The race detector needs a C compiler. The release build does not. The CLI test creates two fresh identities in a temporary directory. It runs real loopback processes with and without a PSK, checks listener retries, matches binary output and exercises each half-close direction. The Go tests include TCP truncation and tampering, invalid record formats, key and file checks, full protocol transcripts, rejection stages and known answers. The CLI tests also require a nonzero sender status when the other process writes to a broken pipe, in both directions. They require loopback access. Run Python without optimizations to keep assertions enabled.
+The race detector needs a C compiler. The release build does not. The CLI test creates two fresh identities in a temporary directory. It runs real loopback processes with and without a PSK, checks listener retries, matches binary output and exercises each half-close direction. The forwarding check rejects a wrong PSK before any backend dial, holds two simultaneous connections open and exercises EOF followed by a reply in both directions. The Go tests include TCP truncation and tampering, invalid record formats, key and file checks, full protocol transcripts, rejection stages and known answers. The CLI tests also require a nonzero sender status when the other process writes to a broken pipe, in both directions. They require loopback access. Run Python without optimizations to keep assertions enabled.
 
 ## Independent comparisons
 
