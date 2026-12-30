@@ -169,3 +169,20 @@ func TestTCPRecordErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestRejectedArguments(t *testing.T) {
+	fp := keyfile.Hash(nil).String()
+	for _, args := range [][]string{
+		{"host", "1", "--key", "id", "--peer", fp, "--psk", ""},
+		{"host", "1", "--key", "id", "--peer", fp, "--psk", "one", "--psk", "two"},
+		{"host", "1", "--key", "id", "--peer", fp, "--peer", fp},
+		{"-l", "-l", "1", "--key", "id", "--peer", fp},
+		{"keygen", "-o", ""},
+		{"keygen", "--psk", "--psk", "-o", "id"},
+		{"fingerprint", "--unknown"},
+	} {
+		if _, err := parse(args); err == nil {
+			t.Error("accepted", args)
+		}
+	}
+}

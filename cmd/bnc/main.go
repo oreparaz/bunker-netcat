@@ -45,7 +45,7 @@ func parse(args []string) (options, error) {
 		o.command = "help"
 		return o, nil
 	case "fingerprint":
-		if len(args) != 2 || args[1] == "" {
+		if len(args) != 2 || args[1] == "" || strings.HasPrefix(args[1], "-") {
 			return o, bad
 		}
 		o.command = "fingerprint"
