@@ -224,6 +224,9 @@ func local(err error) (int, error) {
 	return 0, nil
 }
 
+// Serial handshakes keep one owner for the credentials and the connection.
+// A stalled greeting can hold the listener for 30 seconds. If that becomes
+// a problem, bound concurrent attempts and close all losers before clearing keys.
 func serve(l net.Listener, cfg handshake.Config, in io.Reader, out, diag io.Writer) (int, error) {
 	for {
 		conn, err := l.Accept()

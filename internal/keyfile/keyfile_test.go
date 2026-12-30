@@ -11,8 +11,6 @@ import (
 	"testing"
 	"testing/cryptotest"
 	"testing/iotest"
-
-	"bunker-netcat/internal/suite"
 )
 
 func TestIdentity(t *testing.T) {
@@ -138,7 +136,7 @@ func FuzzBundle(f *testing.F) {
 	f.Fuzz(func(t *testing.T, small []byte, offset uint32, delta byte) {
 		// Rebuild the commitment so that fuzzing reaches private/public validation.
 		data := make([]byte, FileSize)
-		copy(data, suite.Magic)
+		copy(data, identityMagic)
 		start := FileSize - LargeSize - SmallSize
 		copy(data[start:start+SmallSize-128], small)
 		copy(data[start+SmallSize-128:], commitment(data[FileSize-LargeSize:]))

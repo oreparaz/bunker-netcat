@@ -17,6 +17,12 @@ import (
 	"bunker-netcat/internal/suite"
 )
 
+// Identities and their fingerprints keep the original format across wire versions.
+const (
+	identityVersion = "bnc/1"
+	identityMagic   = identityVersion + "\x00\x00\x00"
+)
+
 type Fingerprint [64]byte
 
 var encoding = base32.StdEncoding.WithPadding(base32.NoPadding)
@@ -51,7 +57,7 @@ func ParseFingerprint(s string) (Fingerprint, error) {
 }
 
 func Hash(small []byte) Fingerprint {
-	d := kdf.New(suite.Version + " fingerprint")
+	d := kdf.New(identityVersion + " fingerprint")
 	d.Add(small)
 	sum := d.Sum()
 	var fp Fingerprint
@@ -61,7 +67,7 @@ func Hash(small []byte) Fingerprint {
 }
 
 func commitment(large []byte) []byte {
-	d := kdf.New(suite.Version + " large")
+	d := kdf.New(identityVersion + " large")
 	d.Add(large)
 	return d.Sum()
 }
@@ -69,7 +75,7 @@ func commitment(large []byte) []byte {
 var (
 	SmallSize = suite.Cheap.Sizes().Public + 128
 	LargeSize = suite.Large.Sizes().Public
-	FileSize  = len(suite.Magic) + suite.Static.Sizes().Private + SmallSize + LargeSize
+	FileSize  = len(identityMagic) + suite.Static.Sizes().Private + SmallSize + LargeSize
 )
 
 func CheckLarge(small, large []byte) bool {
@@ -104,7 +110,7 @@ func Generate() (*Identity, error) {
 }
 
 func (id *Identity) Save(path string) error {
-	return create(path, []byte(suite.Magic), id.Private, id.Small, id.Large)
+	return create(path, []byte(identityMagic), id.Private, id.Small, id.Large)
 }
 
 func NewPSK(path string) error {
@@ -218,10 +224,10 @@ func Load(path string) (*Identity, error) {
 }
 
 func parse(data []byte) (*Identity, error) {
-	if len(data) != FileSize || string(data[:len(suite.Magic)]) != suite.Magic {
+	if len(data) != FileSize || string(data[:len(identityMagic)]) != identityMagic {
 		return nil, errors.New("invalid key size or version")
 	}
-	data = data[len(suite.Magic):]
+	data = data[len(identityMagic):]
 	n := suite.Static.Sizes().Private
 	id := &Identity{data[:n:n], data[n : n+SmallSize : n+SmallSize], data[n+SmallSize:]}
 	if !CheckLarge(id.Small, id.Large) {
