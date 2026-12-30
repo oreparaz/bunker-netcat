@@ -48,8 +48,8 @@ def idle(a, b, ipv6):
                 raise RuntimeError("session failed")
             if run.stdout.read() or peer.stdout.read() or run.stderr.read():
                 raise RuntimeError("unexpected output")
-            if b"i/o timeout" not in peer.stderr.read():
-                raise RuntimeError("missing timeout diagnostic")
+            if peer.stderr.read():
+                raise RuntimeError("unexpected listener diagnostic")
             print(f"{host} resumed after {time.monotonic()-start:.2f}s, clean EOF", flush=True)
         finally:
             if run.poll() is None:

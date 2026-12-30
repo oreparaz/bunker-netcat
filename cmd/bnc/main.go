@@ -145,14 +145,14 @@ func parse(args []string) (options, error) {
 
 func main() {
 	signal.Ignore(syscall.SIGPIPE)
-	code, err := run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
+	code, err := run(os.Args[1:], os.Stdin, os.Stdout)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "bnc:", err)
 	}
 	os.Exit(code)
 }
 
-func run(args []string, in io.Reader, out, diag io.Writer) (int, error) {
+func run(args []string, in io.Reader, out io.Writer) (int, error) {
 	o, err := parse(args)
 	if err != nil {
 		return 1, err
@@ -201,7 +201,7 @@ func run(args []string, in io.Reader, out, diag io.Writer) (int, error) {
 		}
 		defer l.Close()
 		cfg.Role = suite.Server
-		return serve(l, cfg, in, out, diag)
+		return serve(l, cfg, in, out)
 	}
 	conn, err := net.DialTimeout("tcp", o.addr, 30*time.Second)
 	if err != nil {
@@ -227,7 +227,7 @@ func local(err error) (int, error) {
 // Serial handshakes keep one owner for the credentials and the connection.
 // A stalled greeting can hold the listener for 30 seconds. If that becomes
 // a problem, bound concurrent attempts and close all losers before clearing keys.
-func serve(l net.Listener, cfg handshake.Config, in io.Reader, out, diag io.Writer) (int, error) {
+func serve(l net.Listener, cfg handshake.Config, in io.Reader, out io.Writer) (int, error) {
 	for {
 		conn, err := l.Accept()
 		if err != nil {
@@ -236,7 +236,7 @@ func serve(l net.Listener, cfg handshake.Config, in io.Reader, out, diag io.Writ
 		s, err := handshake.Run(conn, cfg)
 		if err != nil {
 			conn.Close()
-			fmt.Fprintln(diag, "bnc:", err)
+			// Retry silently so a blocked stderr cannot hold up admission.
 			continue
 		}
 		l.Close()

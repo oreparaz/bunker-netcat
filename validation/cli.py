@@ -74,7 +74,7 @@ def transfer(a, b, psk, client_data, server_data):
             assert result.returncode == 0, result.stderr
             assert result.stdout == server_data and not result.stderr
             assert p.wait(timeout=10) == 0, p.stderr.read()
-            assert b"handshake M1" in p.stderr.read()
+            assert not p.stderr.read()
             dest.seek(0)
             assert dest.read() == client_data
 

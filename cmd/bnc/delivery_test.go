@@ -158,14 +158,14 @@ func TestListenerLifecycle(t *testing.T) {
 		const attempts = 336
 		l := &scriptedListener{remaining: attempts}
 		cfg := handshake.Config{Role: suite.Server, Local: &keyfile.Identity{}}
-		var out, diag bytes.Buffer
+		var out bytes.Buffer
 		in := bytes.NewReader([]byte("input"))
 		start := time.Now()
-		code, err := serve(l, cfg, in, &out, &diag)
+		code, err := serve(l, cfg, in, &out)
 		if code != 5 || !errors.Is(err, net.ErrClosed) || l.closed != attempts || l.remaining != 0 {
 			t.Fatal(code, err, l.closed)
 		}
-		if out.Len() != 0 || in.Len() != 5 || bytes.Count(diag.Bytes(), []byte("handshake M1")) != attempts {
+		if out.Len() != 0 || in.Len() != 5 {
 			t.Fatal("stream used before handshake")
 		}
 		if elapsed := time.Since(start); elapsed != 60*time.Second {
