@@ -79,6 +79,28 @@ def transfer(a, b, psk, client_data, server_data):
             assert dest.read() == client_data
 
 
+def failed_output(a, b, receiver_is_client):
+    """A closed output pipe must fail the receiver and its sender."""
+    with socket.socket() as temp:
+        temp.bind(("127.0.0.1", 0))
+        port = str(temp.getsockname()[1])
+    client = [BNC, "127.0.0.1", port, "--key", "a", "--peer", b]
+    server = ["--key", "b", "--peer", a]
+    reader, writer = os.pipe()
+    os.close(reader)
+    with os.fdopen(writer, "wb") as broken, tempfile.TemporaryFile() as src:
+        if receiver_is_client:
+            src.write(b"file")
+            src.seek(0)
+        with listener(port, server, src, subprocess.DEVNULL if receiver_is_client else broken) as p:
+            r = subprocess.run(client, input=b"" if receiver_is_client else b"file",
+                               stdout=broken if receiver_is_client else subprocess.DEVNULL,
+                               stderr=subprocess.PIPE, timeout=45)
+            status = p.wait(timeout=10)
+            receiver, sender = (r.returncode, status) if receiver_is_client else (status, r.returncode)
+            assert receiver == 1 and sender in (4, 5), (receiver, sender, r.stderr, p.stderr.read())
+
+
 def main():
     invoke("--help")
     invoke("keygen", "--coins", "old", "-o", "forbidden", code=1)
@@ -94,6 +116,8 @@ def main():
     transfer(a, b, [], b"", os.urandom(1024 * 1024 + 1))
     transfer(a, b, ["--psk", "psk"], os.urandom(2**21 + 37), os.urandom(2**20))
     transfer(a, b, [], b"\x00\xff" * 65404, b"")
+    for role in (False, True):
+        failed_output(a, b, role)
     os.chmod("a", 0o644)
     invoke("fingerprint", "a", code=1)
     print("PASS: CLI, failed handshakes, PSK, binary duplex, both half-closes")

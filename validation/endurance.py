@@ -36,7 +36,9 @@ def check_go(log, item):
     item["missing"] = sorted(missing)
     item["cuts"] = sum(name.startswith("TestProtocol/transport/cut-") for name in passed)
     item["identities"] = sum(name.startswith("TestProtocol/identity/") for name in passed)
-    return not missing and not item["skipped"] and item["cuts"] == 60 and item["identities"] == 10
+    # Older bnc/1 archives have no client readiness step.
+    cuts = 60 if "TestProtocol/transport/timeout-ready" in passed else 59
+    return not missing and not item["skipped"] and item["cuts"] == cuts and item["identities"] == 10
 
 
 def run(src, results, seconds, rev, toolchain):
