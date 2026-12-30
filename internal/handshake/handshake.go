@@ -216,6 +216,7 @@ func (h *state) confirm(first byte, label string, keys []byte) error {
 	for from, suffix := range []string{" c", " s"} {
 		msg := append([]byte(suite.Version+" "+label+suffix), th...)
 		tag := kdf.MAC(keys[:128], msg)
+		clear(keys[:128]) // This direction's confirmation key is single-use.
 		received, err := h.transfer(first+byte(from), byte(from), 128, tag)
 		if err != nil {
 			return err

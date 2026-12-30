@@ -87,3 +87,31 @@ func TestLongStream(t *testing.T) {
 		t.Fatal("incorrect end state")
 	}
 }
+
+type endWriter struct {
+	t   *testing.T
+	tx  *Chain
+	err error
+}
+
+func (w endWriter) Write(p []byte) (int, error) {
+	if !w.tx.closed || w.tx.ck != [64]byte{} {
+		w.t.Fatal("chain retained while writing the end record")
+	}
+	if w.err != nil {
+		return 0, w.err
+	}
+	return len(p), nil
+}
+
+func TestRetireBeforeEndWrite(t *testing.T) {
+	for _, err := range []error{nil, io.ErrClosedPipe} {
+		tx := New(bytes.Repeat([]byte{0x5a}, 64), 0)
+		if e := tx.Write(endWriter{t, tx, err}, End, nil); e != err {
+			t.Fatal(e)
+		}
+		if tx.Write(io.Discard, Data, []byte{1}) != ErrInvalid {
+			t.Fatal("retired chain allowed another record")
+		}
+	}
+}

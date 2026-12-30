@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strings"
 	"unicode"
@@ -148,13 +149,48 @@ func read(path string, size int) ([]byte, error) {
 	if !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 {
 		return nil, errors.New("expected private regular file (chmod 600)")
 	}
-	if size > 0 {
-		if st.Size() != int64(size) {
-			return nil, errors.New("wrong key file size")
-		}
-		return io.ReadAll(io.LimitReader(f, int64(size+1)))
+	if size > 0 && st.Size() != int64(size) {
+		return nil, errors.New("wrong key file size")
 	}
-	return io.ReadAll(f)
+	return readPrivate(f, st.Size())
+}
+
+// Read ordinary credentials into a single owned buffer. io.ReadAll may
+// leave intermediate copies behind when it grows. Reserve one byte for
+// detecting file growth without allocating from an unbounded PSK size.
+func readPrivate(r io.Reader, size int64) ([]byte, error) {
+	if size < 0 || size >= int64(math.MaxInt) {
+		return nil, errors.New("invalid private file size")
+	}
+	limit := int(size) + 1
+	data := make([]byte, 0, min(limit, FileSize+1))
+	for len(data) < limit {
+		if len(data) == cap(data) {
+			// Only unusually large PSKs take this path. Clear each previous
+			// buffer and never allocate solely on an unbounded file size.
+			next := make([]byte, len(data), len(data)+min(len(data), limit-len(data)))
+			copy(next, data)
+			clear(data)
+			data = next
+		}
+		n, err := r.Read(data[len(data):cap(data)])
+		data = data[:len(data)+n]
+		if err == io.EOF {
+			break
+		}
+		if err != nil || n == 0 {
+			clear(data)
+			if err == nil {
+				err = io.ErrNoProgress
+			}
+			return nil, err
+		}
+	}
+	if len(data) != int(size) {
+		clear(data)
+		return nil, errors.New("private file size changed while reading")
+	}
+	return data[:len(data):len(data)], nil
 }
 
 func LoadPSK(path string) ([]byte, error) {

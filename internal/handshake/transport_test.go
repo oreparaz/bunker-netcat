@@ -1,6 +1,7 @@
 package handshake
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"bunker-netcat/internal/kdf"
 	"bunker-netcat/internal/suite"
 )
 
@@ -223,4 +225,41 @@ func identityCases(t *testing.T, a, b Config) {
 		}
 		offset = end
 	}
+}
+
+func TestConfirmationKeyLifetime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		left, right := net.Pipe()
+		defer left.Close()
+		defer right.Close()
+		makeState := func(conn net.Conn, role byte) *state {
+			h := &state{Config: Config{Role: role}, th: kdf.New(suite.Version), conn: conn}
+			keys := bytes.Repeat([]byte{0x42}, 128)
+			h.install(keys)
+			if !bytes.Equal(keys, make([]byte, 128)) {
+				t.Fatal("chain installation retained input")
+			}
+			return h
+		}
+		c, s := makeState(left, client), makeState(right, server)
+		defer c.session.Clear()
+		defer s.session.Clear()
+		clientKeys := bytes.Repeat([]byte{0x55}, 256)
+		serverKeys := bytes.Clone(clientKeys)
+		done := make(chan error, 1)
+		go func() { done <- c.confirm(16, "confirm", clientKeys) }()
+		synctest.Wait() // M16 write is waiting for a reader.
+		if !bytes.Equal(clientKeys[:128], make([]byte, 128)) || !bytes.Equal(clientKeys[128:], serverKeys[128:]) {
+			t.Fatal("wrong confirmation material retained during I/O")
+		}
+		if err := s.confirm(16, "confirm", serverKeys); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(clientKeys, make([]byte, 256)) || !bytes.Equal(serverKeys, make([]byte, 256)) {
+			t.Fatal("used confirmation keys remain")
+		}
+	})
 }

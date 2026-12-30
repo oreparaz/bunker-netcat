@@ -2,11 +2,15 @@ package keyfile
 
 import (
 	"bytes"
+	"errors"
+	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"testing/cryptotest"
+	"testing/iotest"
 
 	"bunker-netcat/internal/suite"
 )
@@ -35,6 +39,12 @@ func TestIdentity(t *testing.T) {
 	defer got.Clear()
 	if !bytes.Equal(id.Private, got.Private) || !bytes.Equal(id.Large, got.Large) || Hash(id.Small) != Hash(got.Small) {
 		t.Fatal("round trip")
+	}
+	// The public fingerprint must remain usable after retiring the private
+	// slot, including when all fields share one backing allocation.
+	got.Clear()
+	if !bytes.Equal(got.Private, make([]byte, len(id.Private))) || Hash(id.Small) != Hash(got.Small) || !bytes.Equal(id.Large, got.Large) {
+		t.Fatal("private cleanup changed the public bundle or left private data")
 	}
 	raw, e := os.ReadFile(p)
 	if e != nil {
@@ -169,5 +179,32 @@ func TestPrivateFileContract(t *testing.T) {
 	}
 	if got, err := LoadPSK(dir); err == nil || got != nil {
 		t.Fatal("accepted directory")
+	}
+}
+
+func TestSizedPrivateRead(t *testing.T) {
+	for _, size := range []int{0, 32, 512, FileSize - 1, FileSize, FileSize + 1, 2*FileSize + 17} {
+		data := bytes.Repeat([]byte{0x39}, size)
+		got, err := readPrivate(iotest.DataErrReader(bytes.NewReader(data)), int64(size))
+		if err != nil || len(got) != cap(got) || !bytes.Equal(got, data) {
+			t.Fatalf("reading %d bytes: %v", size, err)
+		}
+		clear(got)
+	}
+	input := bytes.Repeat([]byte{0x5a}, 64)
+	got, err := readPrivate(iotest.OneByteReader(bytes.NewReader(input)), 64)
+	if err != nil || !bytes.Equal(got, input) {
+		t.Fatal("fragmented input", err)
+	}
+	for _, size := range []int64{-1, 63, 65, math.MaxInt64} {
+		if b, err := readPrivate(bytes.NewReader(input), size); err == nil || b != nil {
+			t.Fatalf("returned data with inconsistent file size %d", size)
+		}
+	}
+	for _, err := range []error{io.ErrUnexpectedEOF, io.ErrClosedPipe} {
+		r := io.MultiReader(bytes.NewReader(input), iotest.ErrReader(err))
+		if b, e := readPrivate(r, 64); !errors.Is(e, err) || b != nil {
+			t.Fatalf("did not preserve read error %v: %v", err, e)
+		}
 	}
 }

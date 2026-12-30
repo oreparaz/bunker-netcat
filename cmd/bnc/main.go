@@ -168,8 +168,9 @@ func run(args []string, in io.Reader, out, diag io.Writer) (int, error) {
 		if err != nil {
 			return 1, err
 		}
-		defer id.Clear()
-		if err = id.Save(o.path); err != nil {
+		err = id.Save(o.path)
+		id.Clear()
+		if err != nil {
 			return 1, err
 		}
 		_, err = fmt.Fprintln(out, keyfile.Hash(id.Small))
@@ -179,11 +180,12 @@ func run(args []string, in io.Reader, out, diag io.Writer) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	defer id.Clear()
 	if o.command == "fingerprint" {
+		id.Clear()
 		_, err = fmt.Fprintln(out, keyfile.Hash(id.Small))
 		return local(err)
 	}
+	defer id.Clear()
 	cfg := handshake.Config{Local: id, Peer: o.peer}
 	if o.psk != "" {
 		cfg.PSK, err = keyfile.LoadPSK(o.psk)

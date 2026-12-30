@@ -291,3 +291,41 @@ func TestFatalWhileStdoutBlocked(t *testing.T) {
 		screen.Close()
 	})
 }
+
+// Observe the buffer only during each Read, without retaining a reference.
+type interactiveSource struct {
+	t     *testing.T
+	reads int
+}
+
+func (in *interactiveSource) Read(b []byte) (int, error) {
+	for _, x := range b {
+		if x != 0 {
+			in.t.Fatal("previous plaintext still present before a new read")
+		}
+	}
+	in.reads++
+	switch in.reads {
+	case 1:
+		for i := range b {
+			b[i] = 0x5a
+		}
+		return len(b), nil
+	case 2:
+		return copy(b, "next"), nil
+	default:
+		return 0, io.EOF
+	}
+}
+
+func TestSendRetiresInput(t *testing.T) {
+	var wire, out bytes.Buffer
+	in := &interactiveSource{t: t}
+	if r := send(&wire, pair().Send, in); r.err != nil || in.reads != 3 {
+		t.Fatal(r, in.reads)
+	}
+	want := append(bytes.Repeat([]byte{0x5a}, record.MaxPayload), "next"...)
+	if r := receive(&wire, pair().Send, &out); r.err != nil || !bytes.Equal(out.Bytes(), want) {
+		t.Fatal(r)
+	}
+}

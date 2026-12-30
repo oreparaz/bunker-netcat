@@ -34,7 +34,9 @@ func send(w io.Writer, tx *record.Chain, in io.Reader) result {
 	for {
 		n, e := in.Read(buf)
 		if n > 0 {
-			if err := tx.Write(w, record.Data, buf[:n]); err != nil {
+			err := tx.Write(w, record.Data, buf[:n])
+			clear(buf[:n]) // The next stdin read can block indefinitely.
+			if err != nil {
 				return network(err)
 			}
 		}
@@ -67,6 +69,7 @@ func receive(r io.Reader, rx *record.Chain, out io.Writer) result {
 				return result{1, io.ErrShortWrite}
 			}
 		default:
+			clear(b)
 			return network(record.ErrInvalid)
 		}
 	}

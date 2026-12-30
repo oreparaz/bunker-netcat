@@ -83,16 +83,20 @@ func (c *Chain) Write(w io.Writer, kind byte, p []byte) (err error) {
 	binary.BigEndian.PutUint16(body[1:3], uint16(len(p)))
 	copy(body[3:], p)
 	keys, iv := c.advance()
-	defer clear(keys)
 	crypt(body, keys, iv)
 	start := len(wire) - kdf.TagSize
 	macKey := keys[suite.StreamKeySize() : len(keys)-len(c.ck)]
 	copy(wire[start:], kdf.MAC(macKey, c.macInputAt(iv, wire[:start])))
+	// Only ciphertext is needed during the potentially blocking write.
+	clear(keys)
+	if kind == End {
+		c.Clear()
+	}
 	n, err := w.Write(wire)
 	if n != len(wire) && err == nil {
 		err = io.ErrShortWrite
 	}
-	if err != nil || kind == End {
+	if err != nil {
 		c.Clear()
 	}
 	return err
@@ -137,7 +141,11 @@ func (c *Chain) Read(r io.Reader) (kind byte, p []byte, err error) {
 	}
 	body := wire[1:start]
 	crypt(body, keys, iv)
-	return decode(e, body)
+	kind, p, err = decode(e, body)
+	if err != nil {
+		clear(body)
+	}
+	return kind, p, err
 }
 
 func decode(e byte, body []byte) (byte, []byte, error) {
