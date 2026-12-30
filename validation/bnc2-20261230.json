@@ -1,0 +1,22 @@
+{
+  "start": "2026-12-30T15:25:38+00:00",
+  "revision": "b8662410c93e164f2ccc45fc1179da83467c3627",
+  "toolchain": "go version go1.27.5 linux/amd64",
+  "seconds": 1,
+  "archive_sha256": "aec6f176a88aa060a022dd7072cbec00996dd29848c449a798cdbef731950029",
+  "binary_sha256": "4618f362a59f5be2176031c489d925f811021b75d29e666b73ceab3764f29b76",
+  "end": "2026-12-30T15:26:33+00:00",
+  "runs": 1,
+  "failures": 0,
+  "subprocess_seconds": 54.54862257299828,
+  "wall_seconds": 55.0,
+  "profiles": {
+    "standard": 1
+  },
+  "go_runs": 1,
+  "tests_per_go_run": 224,
+  "independent_handshakes": 4,
+  "soak_transfers": 0,
+  "soak_payload_bytes": 0,
+  "events_sha256": "3817f28bb3542a1977c92e714061760ea87aaa46b6b1df09e61e8b0e13da14ff"
+}
