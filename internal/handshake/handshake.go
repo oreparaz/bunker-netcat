@@ -158,6 +158,14 @@ func (h *state) run() error {
 		return err
 	}
 	h.install(ms)
+	// The server commits only once the client has accepted M17.
+	ready, err := h.transfer(18, client, 5, []byte("ready"))
+	if err != nil {
+		return err
+	}
+	if string(ready) != "ready" {
+		return errors.New("invalid client readiness")
+	}
 	return nil
 }
 

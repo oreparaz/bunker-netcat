@@ -115,7 +115,7 @@ func transportCases(t *testing.T, a, b Config) {
 			// stage C to distinguish an absolute deadline from a fresh 180s timeout.
 			tc := &transferCase{delay: map[int]time.Duration{1: 29 * time.Second, 10: 150 * time.Second}}
 			c, s := tc.run(t, a, b, 37)
-			if c.e != nil || s.e != nil || tc.writes.Load() != 59 {
+			if c.e != nil || s.e != nil || tc.writes.Load() != 60 {
 				t.Fatal(c.e, s.e, tc.writes.Load())
 			}
 			c.s.Clear()
@@ -127,7 +127,7 @@ func transportCases(t *testing.T, a, b Config) {
 		phase int
 		limit time.Duration
 	}{
-		{"preauth", 3, 30 * time.Second}, {"whole", 10, 180 * time.Second},
+		{"preauth", 3, 30 * time.Second}, {"whole", 10, 180 * time.Second}, {"ready", 60, 180 * time.Second},
 	} {
 		t.Run("timeout-"+v.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -161,7 +161,7 @@ func transportCases(t *testing.T, a, b Config) {
 				}
 				// Clearing deadlines is local and follows the last confirmation.
 				// The other endpoint may already have completed.
-				if tc.writes.Load() != 59 {
+				if tc.writes.Load() != 60 {
 					t.Fatalf("deadline cleared after %d writes", tc.writes.Load())
 				}
 				if peer.s != nil {
@@ -170,8 +170,8 @@ func transportCases(t *testing.T, a, b Config) {
 			})
 		}
 	}
-	// M1..M17 plus 21 additional fragments for each large part.
-	for n := 1; n <= 59; n++ {
+	// M1..M18 plus 21 additional fragments for each large part.
+	for n := 1; n <= 60; n++ {
 		t.Run(fmt.Sprintf("cut-%02d", n), func(t *testing.T) {
 			tc := &transferCase{cut: n}
 			c, s := tc.run(t, a, b, 0)
@@ -184,7 +184,7 @@ func transportCases(t *testing.T, a, b Config) {
 			}
 		})
 	}
-	for _, n := range []int{1, 2, 6, 8, 12, 34, 58, 59} {
+	for _, n := range []int{1, 2, 6, 8, 12, 34, 58, 59, 60} {
 		t.Run(fmt.Sprintf("short-write-%02d", n), func(t *testing.T) {
 			tc := &transferCase{cut: n, short: true}
 			c, s := tc.run(t, a, b, 0)
@@ -260,6 +260,24 @@ func TestConfirmationKeyLifetime(t *testing.T) {
 		}
 		if !bytes.Equal(clientKeys, make([]byte, 256)) || !bytes.Equal(serverKeys, make([]byte, 256)) {
 			t.Fatal("used confirmation keys remain")
+		}
+	})
+}
+
+func TestFragmentHeader(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, s := net.Pipe()
+		defer c.Close()
+		defer s.Close()
+		go func() {
+			c.Write([]byte{16}) // M8 must have exponent 9.
+		}()
+		h := state{Config: Config{Role: server}, conn: s, th: kdf.New(suite.Version)}
+		h.install(make([]byte, 128))
+		defer h.session.Clear()
+		start := time.Now()
+		if _, err := h.transfer(8, client, 128, nil); err == nil || time.Since(start) != 0 {
+			t.Fatal(err, time.Since(start))
 		}
 	})
 }

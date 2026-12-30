@@ -17,7 +17,9 @@ func startPump(conn net.Conn, session *handshake.Session, input []byte, output i
 	done := make(chan result, 1)
 	go func() {
 		code, err := pump(conn, session, bytes.NewReader(input), output)
-		conn.Close()
+		if err != nil {
+			conn.Close()
+		}
 		done <- result{code, err}
 	}()
 	return done
@@ -28,6 +30,7 @@ func startPump(conn net.Conn, session *handshake.Session, input []byte, output i
 func TestWaitForOutput(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c, s := net.Pipe()
+		defer c.Close()
 		defer s.Close()
 		done := startPump(c, pair(), []byte("file"), io.Discard)
 		if err := pair().Receive.Write(s, record.End, nil); err != nil {
@@ -67,6 +70,8 @@ func TestDuplexCompletion(t *testing.T) {
 		t.Run(fmt.Sprint(sizes), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				c, s := net.Pipe()
+				defer c.Close()
+				defer s.Close()
 				server := pair()
 				server.Role = suite.Server
 				server.Send, server.Receive = server.Receive, server.Send
@@ -122,8 +127,18 @@ func TestInterruptedReceipt(t *testing.T) {
 						synctest.Wait()
 						c.Close()
 					}
+					if lost && role == suite.Server {
+						if r := <-y; r.code != 0 {
+							t.Fatal(r)
+						}
+						s.Close()
+						if a := <-x; a.code != 4 {
+							t.Fatal(a)
+						}
+						return
+					}
 					a, b := <-x, <-y
-					if a.code == 0 || (b.code == 0) != (lost && role == suite.Server) {
+					if a.code == 0 || b.code == 0 {
 						t.Fatal(a, b)
 					}
 				})

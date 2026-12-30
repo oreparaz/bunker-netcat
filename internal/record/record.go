@@ -8,6 +8,8 @@ import (
 	"io"
 	"math"
 	"math/bits"
+	"net"
+	"time"
 
 	"bunker-netcat/internal/kdf"
 	"bunker-netcat/internal/suite"
@@ -114,7 +116,22 @@ func readFull(r io.Reader, b []byte) error {
 	return err
 }
 
-func (c *Chain) Read(r io.Reader) (kind byte, p []byte, err error) {
+// Read allows unlimited idle time before each application record.
+func (c *Chain) Read(r io.Reader) (byte, []byte, error) {
+	return c.read(r, 0)
+}
+
+// ReadHandshake preserves the caller's absolute handshake deadline.
+func (c *Chain) ReadHandshake(r io.Reader, n int) ([]byte, error) {
+	if n <= 0 || n > MaxPayload {
+		c.Clear()
+		return nil, ErrInvalid
+	}
+	_, p, err := c.read(r, n)
+	return p, err
+}
+
+func (c *Chain) read(r io.Reader, fragment int) (kind byte, p []byte, err error) {
 	defer func() {
 		if err != nil || kind == Ack {
 			c.Clear()
@@ -128,13 +145,25 @@ func (c *Chain) Read(r io.Reader) (kind byte, p []byte, err error) {
 		return 0, nil, err
 	}
 	e := header[0]
-	if e < 8 || e > 16 || c.ended && e != 8 {
+	if e < 8 || e > 16 || c.ended && e != 8 || fragment > 0 && e != exponent(fragment) {
 		return 0, nil, ErrInvalid
+	}
+	conn, _ := r.(net.Conn)
+	timed := fragment == 0 && conn != nil
+	if timed {
+		if err = conn.SetReadDeadline(time.Now().Add(120 * time.Second)); err != nil {
+			return 0, nil, err
+		}
 	}
 	wire := make([]byte, 1<<e)
 	wire[0] = e
 	if err = readFull(r, wire[1:]); err != nil {
 		return 0, nil, err
+	}
+	if timed {
+		if err = conn.SetReadDeadline(time.Time{}); err != nil {
+			return 0, nil, err
+		}
 	}
 	keys, iv := c.advance()
 	defer clear(keys)
@@ -146,7 +175,11 @@ func (c *Chain) Read(r io.Reader) (kind byte, p []byte, err error) {
 	body := wire[1:start]
 	crypt(body, keys, iv)
 	kind, p, err = decode(e, body)
-	if err != nil || c.ended != (kind == Ack) {
+	expected := kind != Handshake
+	if fragment > 0 {
+		expected = kind == Handshake && len(p) == fragment
+	}
+	if err != nil || !expected || c.ended != (kind == Ack) {
 		clear(body)
 		return 0, nil, ErrInvalid
 	}

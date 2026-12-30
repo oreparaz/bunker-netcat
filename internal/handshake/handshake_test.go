@@ -99,14 +99,14 @@ func TestProtocol(t *testing.T) {
 		}
 		defer c.s.Clear()
 		defer s.s.Clear()
-		if len(w) != 59 {
+		if len(w) != 60 {
 			t.Fatal(len(w))
 		}
 		var wire bytes.Buffer
 		for _, p := range w {
 			wire.Write(p)
 		}
-		if wire.Len() != 2913912 {
+		if wire.Len() != 2914168 {
 			t.Fatal(wire.Len())
 		}
 		for _, id := range []*keyfile.Identity{a.Local, b.Local} {
@@ -115,20 +115,35 @@ func TestProtocol(t *testing.T) {
 			}
 		}
 		digest := fmt.Sprintf("%x", sha256.Sum256(wire.Bytes()))
-		for i, pair := range [][2]*record.Chain{{c.s.Send, s.s.Receive}, {s.s.Send, c.s.Receive}} {
-			var buf bytes.Buffer
-			p := []byte(fmt.Sprintf("first %d", i))
-			if e := pair[0].Write(&buf, record.Data, p); e != nil {
-				t.Fatal(e)
-			}
-			wire.Write(buf.Bytes())
-			digest += fmt.Sprintf(" %x", sha256.Sum256(buf.Bytes()))
-			k, q, e := pair[1].Read(&buf)
-			if k != record.Data || !bytes.Equal(p, q) || e != nil {
-				t.Fatal(e)
+		pairs := [][2]*record.Chain{{c.s.Send, s.s.Receive}, {s.s.Send, c.s.Receive}}
+		for _, kind := range []byte{record.Data, record.End, record.Ack} {
+			for i, pair := range pairs {
+				var buf bytes.Buffer
+				var p []byte
+				if kind == record.Data {
+					p = []byte(fmt.Sprintf("first %d", i))
+				}
+				if e := pair[0].Write(&buf, kind, p); e != nil {
+					t.Fatal(e)
+				}
+				wire.Write(buf.Bytes())
+				digest += fmt.Sprintf(" %x", sha256.Sum256(buf.Bytes()))
+				k, q, e := pair[1].Read(&buf)
+				if k != kind || !bytes.Equal(p, q) || e != nil {
+					t.Fatal(k, e)
+				}
 			}
 		}
-		if digest != "0ee6fa1c106d0994afd1392c56239d86dc72f5dc79cbb13e680f2233b7bc6151 25d834d2963fe1442421be8f86cfe67a30fa2e2bdf792659043837da0cf7b671 3516686950072f32018c16978c0646e6f0f841e171d9e7ef3dc7c4b34936539e" {
+		want := strings.Join([]string{
+			"2d8929be2ad6ef3a0c10c1ed7bac181a31e13b47fdf72fe4343a83f1c97b770e", // M1–M18
+			"16b6d9243ff8b8727a3a8719cee8591f5798992c58149487125005cebc544347", // client data
+			"ef0d8a2d429e61bb866c62acec47f2cddfea9ca5bde3c24b5a78f100bd7958c1", // server data
+			"7beadc4adbe76425eae37aa979ece0e76a4a6fcfb4c8218ea2f0ddfc210d70d4", // client END
+			"e2d4bdf10711f507911df448e57252a39b1bddb15e08ea1b964451fc87fc1fa2", // server END
+			"929bc49188ce4b600549c8e243756673c44afefed6a74fe99dfaf0d5926f63d2", // client ACK
+			"eaa07a040ea45a9925e7117b8ddbfb93c2a942a3a97fa38d0c399c3ac0a5eab1", // server ACK
+		}, " ")
+		if digest != want {
 			t.Fatalf("vector %s", digest)
 		}
 		if path := os.Getenv("BNC_TEST_VECTOR"); path != "" {

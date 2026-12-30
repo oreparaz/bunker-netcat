@@ -2,7 +2,7 @@ package handshake
 
 import (
 	"encoding/binary"
-	"errors"
+
 	"fmt"
 	"io"
 
@@ -41,13 +41,9 @@ func (h *state) transfer(number, from byte, size int, out []byte) ([]byte, error
 					return nil, err
 				}
 			} else {
-				kind, b, err := h.session.Receive.Read(h.conn)
+				b, err := h.session.Receive.ReadHandshake(h.conn, n)
 				if err != nil {
 					return nil, err
-				}
-				if kind != record.Handshake || len(b) != n {
-					clear(b)
-					return nil, errors.New("unexpected handshake fragment")
 				}
 				copy(rest[:n], b)
 				clear(b)
