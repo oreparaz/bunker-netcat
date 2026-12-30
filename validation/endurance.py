@@ -36,7 +36,7 @@ def check_go(log, item):
     item["missing"] = sorted(missing)
     item["cuts"] = sum(name.startswith("TestProtocol/transport/cut-") for name in passed)
     item["identities"] = sum(name.startswith("TestProtocol/identity/") for name in passed)
-    return not missing and not item["skipped"] and item["cuts"] == 59 and item["identities"] == 10
+    return not missing and not item["skipped"] and item["cuts"] == 60 and item["identities"] == 10
 
 
 def run(src, results, seconds, rev, toolchain):

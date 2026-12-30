@@ -18,7 +18,8 @@ from Crypto.PublicKey import ECC, RSA
 from records import ctr
 from reference import check, read, write
 
-V = b"bnc/1"
+IDENTITY = b"bnc/1"
+V = b"bnc/2"
 MAGIC = V + bytes(3)
 C, S = 0, 1
 MAX_PAYLOAD = 65404
@@ -42,7 +43,7 @@ def digest(data):
 
 
 def fingerprint(small):
-    d = digest(V + b" fingerprint" + small)
+    d = digest(IDENTITY + b" fingerprint" + small)
     return d[:32] + d[64:96]
 
 
@@ -200,7 +201,7 @@ class Fixture:
                      OAEP(), OQS(lib, "classic_mceliece_8192128", 1357824, 14120, 208)]
         self.large, self.late_sk = generate(self.late)
         pk, self.early_sk = generate(self.early)
-        self.small = pk + digest(V + b" large" + self.large)
+        self.small = pk + digest(IDENTITY + b" large" + self.large)
         self.peer = read(64)
         write(fingerprint(self.small))
 
@@ -287,7 +288,7 @@ class Fixture:
         for sender in (C, S):
             part = self.message(sender, 1380368, self.large)
             if role != sender:
-                match(digest(V + b" large" + part), small[-128:], "large commitment")
+                match(digest(IDENTITY + b" large" + part), small[-128:], "large commitment")
                 large = part
         static = []
         for sender in (C, S):
@@ -301,7 +302,8 @@ class Fixture:
                         digest(self.transcript))
         self.confirm(b" confirm", master[128:])
         self.install(master)
-        if self.number != 17:
+        match(self.message(C, 5, b"ready"), b"ready", "client readiness")
+        if self.number != 18:
             raise ValueError("message count")
 
     def exchange(self):
@@ -311,6 +313,8 @@ class Fixture:
                 got = self.chains[sender].transfer(self.role == sender, int(length == 0),
                                                    length, expected)
                 match(got, expected, "application payload")
+        for sender in (C, S):
+            self.chains[sender].transfer(self.role == sender, 3, 0, b"")
 
 
 if __name__ == "__main__":

@@ -52,7 +52,9 @@ def check_tests(lines, item):
         "TestStandards", "TestAES256CTR",
     }
     require(required <= names, f"missing tests: {required - names}")
-    for prefix, count in [("transport/cut-", 59), ("transport/short-write-", 8), ("identity/", 10)]:
+    # Archived bnc/1 runs predate the readiness message.
+    ready = "TestProtocol/transport/timeout-ready" in names
+    for prefix, count in [("transport/cut-", 60 if ready else 59), ("transport/short-write-", 9 if ready else 8), ("identity/", 10)]:
         require(sum(t.startswith("TestProtocol/" + prefix) for t in names) == count, prefix)
     return tests
 

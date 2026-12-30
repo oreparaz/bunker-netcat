@@ -12,6 +12,8 @@ def main():
         tx.transfer(True, 0, n, reverse[:n])
     match(rx.transfer(False, 1, 0, b""), b"", "Go EOF")
     tx.transfer(True, 1, 0, b"")
+    rx.transfer(False, 3, 0, b"")
+    tx.transfer(True, 3, 0, b"")
 
 
 if __name__ == "__main__":

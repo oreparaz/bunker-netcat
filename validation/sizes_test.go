@@ -57,14 +57,16 @@ func TestEveryRecordSize(t *testing.T) {
 		}
 		total += 2 * int64(n)
 	}
-	if err := tx.Write(in, record.End, nil); err != nil {
-		t.Fatal(err)
-	}
-	if kind, p, err := rx.Read(out); err != nil || kind != record.End || len(p) != 0 {
-		t.Fatalf("receiving EOF: type %d length %d error %v", kind, len(p), err)
+	for _, expected := range []byte{record.End, record.Ack} {
+		if err := tx.Write(in, expected, nil); err != nil {
+			t.Fatal(err)
+		}
+		if kind, p, err := rx.Read(out); err != nil || kind != expected || len(p) != 0 {
+			t.Fatalf("receiving control %d: type %d length %d error %v", expected, kind, len(p), err)
+		}
 	}
 	if err := cmd.Wait(); err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("matched %d payload lengths per direction, %d total payload bytes and both ends", len(data), total)
+	t.Logf("matched %d payload lengths per direction, %d total payload bytes and both ends and receipts", len(data), total)
 }

@@ -10,8 +10,10 @@ from Crypto.Protocol.DH import import_x448_private_key
 from Crypto.PublicKey import RSA
 
 from cli import identity, invoke, transfer
-from interop import MAGIC, V, OAEP, OQS, digest, fingerprint, match
+from interop import IDENTITY, OAEP, OQS, digest, fingerprint, match
 from reference import check
+
+MAGIC = IDENTITY + bytes(3)
 
 # Magic, five private slots, small public part, large public part.
 FORMAT = struct.Struct(">8s56s64s43088s5120s14120s1752s1380368s")
@@ -35,7 +37,7 @@ def check_go(lib, frodo, mc):
     magic, scalar, seed, f, slot, m, small, large = FORMAT.unpack(Path("a").read_bytes())
     match(magic, MAGIC, "magic")
     match(small[:1624], early_public(lib, scalar, seed), "early public keys")
-    match(small[1624:], digest(V + b" large" + large), "commitment")
+    match(small[1624:], digest(IDENTITY + b" large" + large), "commitment")
     match(printed(small), fp, "printed fingerprint")
 
     n = int.from_bytes(slot[:2], "big")
@@ -60,7 +62,7 @@ def write_reference(lib, frodo, mc):
     der = rsk.export_key(format="DER", pkcs=1)
     slot = len(der).to_bytes(2, "big") + der
     large = fpk + rpk + mpk
-    small = early_public(lib, scalar, seed) + digest(V + b" large" + large)
+    small = early_public(lib, scalar, seed) + digest(IDENTITY + b" large" + large)
     encoded = FORMAT.pack(MAGIC, scalar, seed, fsk.raw, slot, msk.raw, small, large)
     with os.fdopen(os.open("b", os.O_WRONLY | os.O_EXCL | os.O_CREAT, 0o600), "wb") as out:
         out.write(encoded)

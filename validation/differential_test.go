@@ -145,6 +145,9 @@ func TestReferenceRecords(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
+	if err := chain.Write(&buf, record.Ack, nil); err != nil {
+		t.Fatal(err)
+	}
 	if !bytes.Equal(want, buf.Bytes()) {
 		t.Fatal("reference record mismatch")
 	}

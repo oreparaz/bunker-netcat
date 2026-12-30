@@ -117,6 +117,9 @@ func TestIndependentPeer(t *testing.T) {
 					}
 				}
 			}
+			if err := session.Finish(c); err != nil {
+				t.Fatalf("%s receipts: %v", name, err)
+			}
 			session.Clear()
 		}
 	}
