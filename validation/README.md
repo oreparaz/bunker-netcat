@@ -129,3 +129,17 @@ python3 validation/verify_release.py dist/implementation-20261230 \
 ```
 
 This checks consistency with a trusted summary. If the same party can replace both the evidence and the expected summary, the check provides no independent authenticity guarantee. Use a separately authenticated release channel for distribution.
+
+## Parallel reference comparisons
+
+For CPU-intensive local validation, set `BNC_LIBOQS` and `BNC_LIBGCRYPT` as above. The script runs the reference KEM, Serpent and record comparisons in parallel without contacting a network peer. The fresh KEM and Serpent inputs vary each round. The deterministic record fixture repeats the same six frames.
+
+```sh
+python3 validation/parallel.py dist/parallel --rounds 64
+```
+
+Use a new output directory for each run. On Linux, the default starts one worker per logical CPU in the allowed affinity mask, leaving one unused where possible. Each test process uses `GOMAXPROCS=1` and inherits its CPU assignment along with its reference helpers. Other Unix hosts without affinity support use the logical CPU count and let the OS place the workers. Set `--workers N` to reduce concurrency on a shared machine. Worker count does not override the host's CPU quota. Leaving a logical CPU free does not reserve a share of that quota.
+
+The script builds once before measurement. It checks the expected count for all six named tests and subtests in each worker log. A missing, skipped or failed comparison fails the run. The summary includes per-worker log hashes, elapsed seconds and child CPU seconds. Dividing CPU seconds by elapsed seconds gives the average CPU equivalents used. This workload supplements the full Go and CLI suites. Its results are counted separately from the timed endurance campaign.
+
+On 2026-12-30, a supplemental Linux amd64 run used 31 workers pinned to logical CPUs 0 through 30 out of 32. The group quota was 800,000 microseconds per 100,000 microseconds of wall time. The workers used 3,293.75 CPU-seconds in 414.91 seconds, averaging 7.94 CPU equivalents or 99.2% of the quota. All 1,984 rounds passed with 64 rounds per worker. The local evidence archive is `dist/bunker-netcat-parallel.tar.gz`. The production binary was unchanged.
