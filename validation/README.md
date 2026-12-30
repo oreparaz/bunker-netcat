@@ -13,7 +13,7 @@ CGO_ENABLED=0 go build -mod=vendor -trimpath -buildvcs=false -o bnc ./cmd/bnc
 python3 validation/cli.py ./bnc
 ```
 
-The race detector needs a C compiler. The release build does not. The CLI test creates two fresh identities in a temporary directory. It runs real loopback processes with and without a PSK, checks listener retries, matches binary output and exercises each half-close direction. The Go tests include TCP truncation and tampering, invalid record formats, key and file checks, full protocol transcripts, rejection stages and known answers. The CLI tests require loopback access. Run Python without optimizations to keep assertions enabled.
+The race detector needs a C compiler. The release build does not. The CLI test creates two fresh identities in a temporary directory. It runs real loopback processes with and without a PSK, checks listener retries, matches binary output and exercises each half-close direction. The Go tests include TCP truncation and tampering, invalid record formats, key and file checks, full protocol transcripts, rejection stages and known answers. The CLI tests also require a nonzero sender status when the other process writes to a broken pipe, in both directions. They require loopback access. Run Python without optimizations to keep assertions enabled.
 
 ## Independent comparisons
 
@@ -34,23 +34,29 @@ export BNC_LIBGCRYPT=libgcrypt.so.20
 CGO_ENABLED=0 go test -v -count=1 ./validation
 ```
 
-Each KEM test exchanges randomly generated ciphertexts and compares secrets in both directions. The block cipher comparison covers 128 random Serpent-256 key/plaintext pairs. The independent record encoder checks six consecutive records including boundaries, a 65404-byte payload and EOF. Python uses HMAC, OpenSSL KMAC and libgcrypt CTR modes. All inputs to external commands are public test data or disposable synthetic test values.
+Each KEM test exchanges randomly generated ciphertexts and compares secrets in both directions. The block cipher comparison covers 128 random Serpent-256 key/plaintext pairs. The independent record encoder checks seven consecutive records including boundaries, a 65404-byte payload, END and ACK. Python uses HMAC, OpenSSL KMAC and libgcrypt CTR modes. All inputs to external commands are public test data or disposable synthetic test values.
 
 ## Deterministic wire vector
 
-TestProtocol/vector uses Go's test-only cryptotest.SetGlobalRandom with seeds 42 and 43 immediately before client and server identity generation, then seed 1234 before a handshake without a PSK. Each role draws its nonce in message order. Append one data record in each direction containing the ASCII bytes `first 0` and `first 1`. The test pins SHA-256 of every part and can export all exact bytes to a new file. Use the specified Go patch version because random consumption can change between toolchains.
+TestProtocol/vector uses Go's test-only cryptotest.SetGlobalRandom with seeds 42 and 43 immediately before client and server identity generation, then seed 1234 before a handshake without a PSK. Each role draws its nonce in message order. Append one data record in each direction containing the ASCII bytes `first 0` and `first 1`, then both ENDs and both ACKs in client-first order. The test pins SHA-256 of every part and can export all exact bytes to a new file. Use the specified Go patch version because random consumption can change between toolchains.
 
 ```sh
 mkdir -p dist
-BNC_TEST_VECTOR="$PWD/dist/bnc1.vector" go test -count=1 -run '^TestProtocol$/^vector$' ./internal/handshake
+BNC_TEST_VECTOR="$PWD/dist/bnc2.vector" go test -count=1 -run '^TestProtocol$/^vector$' ./internal/handshake
 ```
 
 | Part | Bytes | SHA-256 |
 |---|---:|---|
-| M1–M17 in transmission order | 2913912 | `0ee6fa1c106d0994afd1392c56239d86dc72f5dc79cbb13e680f2233b7bc6151` |
-| C data | 256 | `25d834d2963fe1442421be8f86cfe67a30fa2e2bdf792659043837da0cf7b671` |
-| S data | 256 | `3516686950072f32018c16978c0646e6f0f841e171d9e7ef3dc7c4b34936539e` |
-| Concatenated file | 2914424 | `a7cd24e2c5d07a74282d2c5d09e1df8757825a490bd5fd9141ec93560fc7f717` |
+| M1–M18 in transmission order | 2914168 | `2d8929be2ad6ef3a0c10c1ed7bac181a31e13b47fdf72fe4343a83f1c97b770e` |
+| C data | 256 | `16b6d9243ff8b8727a3a8719cee8591f5798992c58149487125005cebc544347` |
+| S data | 256 | `ef0d8a2d429e61bb866c62acec47f2cddfea9ca5bde3c24b5a78f100bd7958c1` |
+| C END | 256 | `7beadc4adbe76425eae37aa979ece0e76a4a6fcfb4c8218ea2f0ddfc210d70d4` |
+| S END | 256 | `e2d4bdf10711f507911df448e57252a39b1bddb15e08ea1b964451fc87fc1fa2` |
+| C ACK | 256 | `929bc49188ce4b600549c8e243756673c44afefed6a74fe99dfaf0d5926f63d2` |
+| S ACK | 256 | `eaa07a040ea45a9925e7117b8ddbfb93c2a942a3a97fa38d0c399c3ac0a5eab1` |
+| Concatenated file | 2915704 | `a7f3cb0c6b648d2a3ac2e5625a67e311bb4ca4d6cfdace974d322e2664e962be` |
+
+The bnc/1 vector and its pinned hashes can be reproduced from revision `ddda6c9`. Its wire format ends the vector after the first two DATA records.
 
 ## Fuzzing
 
@@ -109,30 +115,33 @@ CGO_ENABLED=0 go test -mod=vendor -count=1 -v -timeout=50m -tags=extended \
   -run '^TestEveryRecordSize$' ./validation
 ```
 
-This opt-in test uses local pipes. Each implementation sends a stream containing one data record of each length from 1 to 65404 and an authenticated end. The two implementations verify 4277748620 total payload bytes in order, holding only the current frames in memory. The initial chain keys are public test values. The test checks the record layer independently of identity generation or the handshake.
+This opt-in test uses local pipes. Each implementation sends a stream containing one data record of each length from 1 to 65404, an authenticated END and an ACK. The two implementations verify 4277748620 total payload bytes in order, holding only the current frames in memory. The initial chain keys are public test values. The test checks the record layer independently of identity generation or the handshake.
 
 ## Compatibility and release verification
 
 For the 2026-12-30 campaign use the timed validation command above with a new results directory, `--seconds 10800` and `--revision 7739e565f846ab037b8ccab63c1341bbc9e89f6b`. A fresh run will have its own timestamps and event digest. Use the archived run for comparison with the published summary.
 
-The compatibility check accepts two local, trusted bnc/1 executables. It generates one disposable identity with each executable and checks that both fingerprints agree across builds. Each side then uses the identity generated by the other build. It runs 14 duplex transfers on IPv4 loopback, alternating roles with seven PSK settings. The longest PSKs exercise the file reader's buffer growth.
+The compatibility check accepts two local, trusted executables of the same wire version. It generates one disposable identity with each executable and checks that both fingerprints agree across builds. Each side then uses the identity generated by the other build. It runs 14 duplex transfers on IPv4 loopback, alternating roles with seven PSK settings. The longest PSKs exercise the file reader's buffer growth.
 
 ```sh
-python3 validation/compatibility.py /path/to/previous/bnc ./bnc
+python3 validation/compatibility.py /path/to/another/bnc2 ./bnc
+python3 validation/compatibility.py --incompatible /path/to/bnc1 ./bnc
 ```
+
+The second form checks the same credential files but requires both directions to reject the wire version before delivering output.
 
 To check a packaged executable, use a trusted Git checkout containing the tested commit and the reviewed JSON summary. Set the Go toolchain and host architecture to those named in the summary. The release check first validates the complete local run, then rebuilds from Git with empty caches, disabled module fetching, vendored sources and no cgo. It checks that the release dependency list excludes the reference tests and test random generator. It requires the new build, the recorded binary and the supplied executable to match the expected SHA-256 digest. Omitting VCS stamping lets the same build command reproduce the bytes inside and outside Git. The summary carries the source revision.
 
 ```sh
 python3 validation/verify_release.py dist/implementation-20261230 \
-  validation/implementation-20261230.json ./bnc
+  validation/implementation-20261230.json /path/to/archived/bnc1
 ```
 
 This checks consistency with a trusted summary. If the same party can replace both the evidence and the expected summary, the check provides no independent authenticity guarantee. Use a separately authenticated release channel for distribution.
 
 ## Parallel reference comparisons
 
-For CPU-intensive local validation, set `BNC_LIBOQS` and `BNC_LIBGCRYPT` as above. The script runs the reference KEM, Serpent and record comparisons in parallel without contacting a network peer. The fresh KEM and Serpent inputs vary each round. The deterministic record fixture repeats the same six frames.
+For CPU-intensive local validation, set `BNC_LIBOQS` and `BNC_LIBGCRYPT` as above. The script runs the reference KEM, Serpent and record comparisons in parallel without contacting a network peer. The fresh KEM and Serpent inputs vary each round. The deterministic record fixture repeats the same seven frames.
 
 ```sh
 python3 validation/parallel.py dist/parallel --rounds 64
