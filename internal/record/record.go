@@ -1,4 +1,4 @@
-// Package record implements one-way, single-use bnc/1 record chains.
+// Package record implements one-way, single-use bnc/2 record chains.
 package record
 
 import (
@@ -17,13 +17,14 @@ const (
 	Data byte = iota
 	End
 	Handshake
+	Ack
 	overhead   = 1 + 3 + kdf.TagSize
 	MaxPayload = 65536 - overhead
 )
 
 var (
 	ErrInvalid   = errors.New("invalid or unauthenticated record")
-	ErrTruncated = errors.New("stream closed without authenticated end")
+	ErrTruncated = errors.New("stream closed before authenticated completion")
 )
 
 // A Chain belongs to one direction and one epoch. Never copy a live Chain.
@@ -31,6 +32,7 @@ type Chain struct {
 	ck        [64]byte
 	direction byte
 	counter   uint64
+	ended     bool // After END only the final ACK is legal.
 	closed    bool
 }
 
@@ -67,11 +69,11 @@ func (c *Chain) macInputAt(iv [16]byte, wire []byte) []byte {
 
 func exponent(n int) byte { return byte(max(8, bits.Len(uint(n+overhead-1)))) }
 func valid(kind byte, n int) bool {
-	return kind == End && n == 0 || (kind == Data || kind == Handshake) && n > 0 && n <= MaxPayload
+	return (kind == End || kind == Ack) && n == 0 || (kind == Data || kind == Handshake) && n > 0 && n <= MaxPayload
 }
 
 func (c *Chain) Write(w io.Writer, kind byte, p []byte) (err error) {
-	if c.closed || c.counter == math.MaxUint64 || !valid(kind, len(p)) {
+	if c.closed || c.counter == math.MaxUint64 || !valid(kind, len(p)) || c.ended != (kind == Ack) {
 		c.Clear()
 		return ErrInvalid
 	}
@@ -90,6 +92,8 @@ func (c *Chain) Write(w io.Writer, kind byte, p []byte) (err error) {
 	// Only ciphertext is needed during the potentially blocking write.
 	clear(keys)
 	if kind == End {
+		c.ended = true
+	} else if kind == Ack {
 		c.Clear()
 	}
 	n, err := w.Write(wire)
@@ -112,7 +116,7 @@ func readFull(r io.Reader, b []byte) error {
 
 func (c *Chain) Read(r io.Reader) (kind byte, p []byte, err error) {
 	defer func() {
-		if err != nil || kind == End {
+		if err != nil || kind == Ack {
 			c.Clear()
 		}
 	}()
@@ -124,7 +128,7 @@ func (c *Chain) Read(r io.Reader) (kind byte, p []byte, err error) {
 		return 0, nil, err
 	}
 	e := header[0]
-	if e < 8 || e > 16 {
+	if e < 8 || e > 16 || c.ended && e != 8 {
 		return 0, nil, ErrInvalid
 	}
 	wire := make([]byte, 1<<e)
@@ -142,8 +146,12 @@ func (c *Chain) Read(r io.Reader) (kind byte, p []byte, err error) {
 	body := wire[1:start]
 	crypt(body, keys, iv)
 	kind, p, err = decode(e, body)
-	if err != nil {
+	if err != nil || c.ended != (kind == Ack) {
 		clear(body)
+		return 0, nil, ErrInvalid
+	}
+	if kind == End {
+		c.ended = true
 	}
 	return kind, p, err
 }

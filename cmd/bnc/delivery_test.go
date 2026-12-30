@@ -238,6 +238,12 @@ func TestInteractivePump(t *testing.T) {
 				}
 				last("final\x00bytes")
 				last("")
+				if k, _, err := reader.Read(peer); err != nil || k != record.Ack {
+					t.Fatal(k, err)
+				}
+				if err := writer.Write(peer, record.Ack, nil); err != nil {
+					t.Fatal(err)
+				}
 				if r := <-done; r.err != nil || r.code != 0 {
 					t.Fatal(r)
 				}

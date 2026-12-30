@@ -1,4 +1,4 @@
-// Package kdf implements the bnc/1 hash, MAC and derivation formats.
+// Package kdf implements the bnc/2 hash, MAC and derivation formats.
 package kdf
 
 import (

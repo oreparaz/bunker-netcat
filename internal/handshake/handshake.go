@@ -1,4 +1,4 @@
-// Package handshake implements the fixed bnc/1 flow. No application chain
+// Package handshake implements the fixed bnc/2 flow. No application chain
 // escapes this package before the peer's final confirmation is verified.
 package handshake
 
@@ -29,7 +29,10 @@ type Config struct {
 	PSK   []byte
 }
 
-type Session struct{ Send, Receive *record.Chain }
+type Session struct {
+	Send, Receive *record.Chain
+	Role          byte
+}
 
 func (s *Session) Clear() { s.Send.Clear(); s.Receive.Clear() }
 
@@ -75,7 +78,7 @@ func (h *state) install(keys []byte) {
 	if h.Role == server {
 		a, b = b, a
 	}
-	h.session = &Session{a, b}
+	h.session = &Session{a, b, h.Role}
 	clear(keys[:128])
 }
 
@@ -230,6 +233,28 @@ func (h *state) confirm(first byte, label string, keys []byte) error {
 			}
 		}
 		keys = keys[128:]
+	}
+	return nil
+}
+
+// Finish takes exclusive ownership after both ENDs and all output writes.
+// The client sends the first receipt, so even an unbuffered stream works.
+func (s *Session) Finish(conn net.Conn) error {
+	if s.Role == client {
+		if err := s.Send.Write(conn, record.Ack, nil); err != nil {
+			return err
+		}
+	}
+	kind, p, err := s.Receive.Read(conn)
+	if err != nil {
+		return err
+	}
+	if kind != record.Ack {
+		clear(p)
+		return record.ErrInvalid
+	}
+	if s.Role == server {
+		return s.Send.Write(conn, record.Ack, nil)
 	}
 	return nil
 }

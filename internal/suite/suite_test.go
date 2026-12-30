@@ -3,7 +3,7 @@ package suite
 import "testing"
 
 func TestSuite(t *testing.T) {
-	if Magic != "bnc/1\x00\x00\x00" || len(Streams) != 2 || len(Static) != 5 {
+	if Magic != "bnc/2\x00\x00\x00" || len(Streams) != 2 || len(Static) != 5 {
 		t.Fatal("suite changed")
 	}
 	for i, v := range [][4]int{{56, 56, 56, 56}, {1568, 64, 1568, 32}, {21520, 43088, 21696, 32}, {1024, 5120, 1024, 64}, {1357824, 14120, 208, 32}} {

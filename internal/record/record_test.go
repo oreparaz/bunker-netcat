@@ -35,6 +35,12 @@ func TestSizesAndRatchet(t *testing.T) {
 	if k, p, err := rx.Read(&b); err != nil || k != End || len(p) != 0 {
 		t.Fatal(err)
 	}
+	if tx.Write(&b, Ack, nil) != nil {
+		t.Fatal("ACK write")
+	}
+	if k, p, err := rx.Read(&b); err != nil || k != Ack || len(p) != 0 {
+		t.Fatal("ACK read", err)
+	}
 	if tx.Write(&b, Data, []byte{1}) == nil || rx.ck != [64]byte{} {
 		t.Fatal("after EOF")
 	}
@@ -73,7 +79,7 @@ func TestMalformed(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	for _, p := range [][]byte{{Data, 0, 0}, {Data, 0, 125}, {End, 0, 1}, {3, 0, 0}, {End, 0, 0, 1}} {
+	for _, p := range [][]byte{{Data, 0, 0}, {Data, 0, 125}, {End, 0, 1}, {4, 0, 0}, {Ack, 0, 1}, {End, 0, 0, 1}} {
 		body := make([]byte, 127)
 		copy(body, p)
 		if _, _, err := decode(8, body); err == nil {

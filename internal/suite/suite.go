@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	Version      = "bnc/1"
+	Version      = "bnc/2"
 	Magic        = Version + "\x00\x00\x00"
 	Client  byte = 0
 	Server  byte = 1

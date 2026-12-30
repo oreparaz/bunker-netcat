@@ -28,7 +28,6 @@ func network(e error) result {
 }
 
 func send(w io.Writer, tx *record.Chain, in io.Reader) result {
-	defer tx.Clear()
 	buf := make([]byte, record.MaxPayload)
 	defer clear(buf)
 	for {
@@ -50,7 +49,6 @@ func send(w io.Writer, tx *record.Chain, in io.Reader) result {
 }
 
 func receive(r io.Reader, rx *record.Chain, out io.Writer) result {
-	defer rx.Clear()
 	for {
 		k, b, e := rx.Read(r)
 		if e != nil {
@@ -75,18 +73,33 @@ func receive(r io.Reader, rx *record.Chain, out io.Writer) result {
 	}
 }
 
-// Each goroutine owns its chain. An error is terminal for this one-session
-// process. Do not wait for a blocked terminal or pipe on the other side.
+// Each worker returns its chain to pump. On failure, don't wait for a
+// blocked terminal or pipe. The outstanding worker still owns its chain.
 func pump(conn net.Conn, s *handshake.Session, in io.Reader, out io.Writer) (int, error) {
-	done := make(chan result, 2)
-	go func() { done <- send(conn, s.Send, in) }()
-	go func() { done <- receive(conn, s.Receive, out) }()
+	type finished struct {
+		chain *record.Chain
+		result
+	}
+	done := make(chan finished)
+	stop := make(chan struct{})
+	defer close(stop)
+	handoff := func(c *record.Chain, r result) {
+		select {
+		case done <- finished{c, r}:
+		case <-stop:
+			c.Clear()
+		}
+	}
+	go func() { handoff(s.Send, send(conn, s.Send, in)) }()
+	go func() { handoff(s.Receive, receive(conn, s.Receive, out)) }()
 	for range 2 {
 		r := <-done
+		defer r.chain.Clear()
 		if r.err != nil {
 			conn.Close()
 			return r.code, r.err
 		}
 	}
-	return 0, nil
+	r := network(s.Finish(conn))
+	return r.code, r.err
 }

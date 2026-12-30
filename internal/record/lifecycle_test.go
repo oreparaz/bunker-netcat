@@ -83,20 +83,26 @@ func TestLongStream(t *testing.T) {
 	if k, _, e := rx.Read(&wire); e != nil || k != End {
 		t.Fatal(k, e)
 	}
-	if tx.counter != 65538 || rx.counter != tx.counter || tx.ck != [64]byte{} || rx.ck != [64]byte{} {
+	if e := tx.Write(&wire, Ack, nil); e != nil {
+		t.Fatal(e)
+	}
+	if k, _, e := rx.Read(&wire); e != nil || k != Ack {
+		t.Fatal(k, e)
+	}
+	if tx.counter != 65539 || rx.counter != tx.counter || tx.ck != [64]byte{} || rx.ck != [64]byte{} {
 		t.Fatal("incorrect end state")
 	}
 }
 
-type endWriter struct {
+type ackWriter struct {
 	t   *testing.T
 	tx  *Chain
 	err error
 }
 
-func (w endWriter) Write(p []byte) (int, error) {
+func (w ackWriter) Write(p []byte) (int, error) {
 	if !w.tx.closed || w.tx.ck != [64]byte{} {
-		w.t.Fatal("chain retained while writing the end record")
+		w.t.Fatal("chain retained while writing the receipt")
 	}
 	if w.err != nil {
 		return 0, w.err
@@ -104,14 +110,63 @@ func (w endWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func TestRetireBeforeEndWrite(t *testing.T) {
+func TestRetireBeforeAckWrite(t *testing.T) {
 	for _, err := range []error{nil, io.ErrClosedPipe} {
 		tx := New(bytes.Repeat([]byte{0x5a}, 64), 0)
-		if e := tx.Write(endWriter{t, tx, err}, End, nil); e != err {
+		if e := tx.Write(io.Discard, End, nil); e != nil {
+			t.Fatal(e)
+		}
+		if e := tx.Write(ackWriter{t, tx, err}, Ack, nil); e != err {
 			t.Fatal(e)
 		}
 		if tx.Write(io.Discard, Data, []byte{1}) != ErrInvalid {
 			t.Fatal("retired chain allowed another record")
+		}
+	}
+}
+
+func TestOnlyReceiptAfterEnd(t *testing.T) {
+	for _, kind := range []byte{Data, Handshake, End, Ack} {
+		var payload []byte
+		if kind == Data || kind == Handshake {
+			payload = []byte("x")
+		}
+		// Use the correct key and counter but model a peer in the wrong phase.
+		var wire bytes.Buffer
+		tx, rx := chain(), chain()
+		tx.ended = kind == Ack
+		rx.ended = !tx.ended
+		if err := tx.Write(&wire, kind, payload); err != nil {
+			t.Fatal(err)
+		}
+		if _, p, err := rx.Read(&wire); err != ErrInvalid || p != nil || !rx.closed || rx.ck != [64]byte{} {
+			t.Fatal(kind, err)
+		}
+		other := chain()
+		other.ended = kind != Ack
+		if err := other.Write(io.Discard, kind, payload); err != ErrInvalid || !other.closed {
+			t.Fatal(kind, err)
+		}
+	}
+}
+
+func TestReceiptPrefixes(t *testing.T) {
+	var wire bytes.Buffer
+	tx := chain()
+	if err := tx.Write(&wire, End, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Write(&wire, Ack, nil); err != nil {
+		t.Fatal(err)
+	}
+	for n := 256; n < wire.Len(); n++ {
+		r := bytes.NewReader(wire.Bytes()[:n])
+		rx := chain()
+		if k, _, err := rx.Read(r); k != End || err != nil {
+			t.Fatal(n, err)
+		}
+		if _, p, err := rx.Read(r); err != ErrTruncated || p != nil || !rx.closed {
+			t.Fatal(n, err)
 		}
 	}
 }

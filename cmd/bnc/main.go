@@ -24,7 +24,7 @@ const usage = `Usage:
   bnc -l [ADDR:]PORT --key FILE --peer FINGERPRINT [--psk FILE]
   bnc HOST PORT --key FILE --peer FINGERPRINT [--psk FILE]
 
-Experimental bnc/1. Verify peer fingerprints out of band. Protect private files.`
+Experimental bnc/2. Verify peer fingerprints out of band. Protect private files.`
 
 type options struct {
 	command, path, addr, psk string
